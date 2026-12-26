@@ -1,0 +1,13 @@
+{
+  "platform": "meta",
+  "name": "Instagram",
+  "kind": "post",
+  "source_url": "https://developers.facebook.com/documentation/instagram-platform/content-publishing",
+  "verified_at": null,
+  "fields": {
+    "caption": {
+      "label": "Caption",
+      "max": 2200
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "@ics/studio-ui",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@ics/prototype": "workspace:*", "@ics/platform-specs": "workspace:*", "@ics/schemas": "workspace:*", "react": "19.3.1", "react-dom": "19.3.1" }
+}

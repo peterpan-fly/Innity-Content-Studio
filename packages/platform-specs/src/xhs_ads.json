@@ -1,0 +1,17 @@
+{
+  "platform": "xhs",
+  "name": "XHS Ads",
+  "kind": "ad",
+  "source_url": "https://www.xiao-ad.com/x/jd/968.html",
+  "verified_at": null,
+  "fields": {
+    "title": {
+      "label": "标题",
+      "max": 20
+    },
+    "body": {
+      "label": "正文",
+      "max": 1000
+    }
+  }
+}

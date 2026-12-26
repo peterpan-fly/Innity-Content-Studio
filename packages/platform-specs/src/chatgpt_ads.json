@@ -1,0 +1,23 @@
+{
+  "platform": "chatgpt",
+  "name": "ChatGPT Ads",
+  "kind": "ad",
+  "source_url": "https://developers.openai.com/ads/campaign-management",
+  "verified_at": "2026-12-26",
+  "fields": {
+    "title": {
+      "label": "Title",
+      "max": 50,
+      "min": 3
+    },
+    "body": {
+      "label": "Body",
+      "max": 100
+    },
+    "contextHint": {
+      "label": "Context hint",
+      "max": 300
+    }
+  },
+  "notes": "The context hint limit is our own cap, not OpenAI's."
+}

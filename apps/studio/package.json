@@ -1,0 +1,27 @@
+{
+  "name": "@ics/studio",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev -p 3000",
+    "build": "next build",
+    "start": "next start -p 3000",
+    "typecheck": "next typegen && tsc --noEmit"
+  },
+  "dependencies": {
+    "@better-auth/drizzle-adapter": "1.7.32",
+    "@ics/core": "workspace:*",
+    "@ics/db": "workspace:*",
+    "@ics/prototype": "workspace:*",
+    "@ics/schemas": "workspace:*",
+    "@ics/studio-ui": "workspace:*",
+    "better-auth": "1.7.32",
+    "drizzle-orm": "0.45.4",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": { "@types/react": "19.3.4", "@types/react-dom": "^19.0.0" }
+}

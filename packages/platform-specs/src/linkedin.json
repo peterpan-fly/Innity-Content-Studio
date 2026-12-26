@@ -1,0 +1,13 @@
+{
+  "platform": "linkedin",
+  "name": "LinkedIn",
+  "kind": "post",
+  "source_url": "https://www.linkedin.com/help/linkedin/answer/a528176",
+  "verified_at": null,
+  "fields": {
+    "caption": {
+      "label": "Post",
+      "max": 3000
+    }
+  }
+}
