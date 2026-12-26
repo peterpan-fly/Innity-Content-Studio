@@ -55,9 +55,9 @@ function FixMany({ onClose, campaign }: { onClose: () => void; campaign: string 
   return (
     <Dialog title="Fix many at once" onClose={onClose} wide>
       <div className="pair"><Input label="Replace" value={find} onChange={(e) => setFind(e.target.value)} /><Input label="With" value={replace} onChange={(e) => setReplace(e.target.value)} /></div>
-      <p>{find ? `${hits.length} outputs contain this. Each one you change needs a new approval.` : "Type the words to change. You'll see every output they appear in first."}</p>
+      <p>{find ? `${hits.length} ${hits.length === 1 ? "output contains" : "outputs contain"} this. Each one you change needs a new approval.` : "Type the words to change. You'll see every output they appear in first."}</p>
       <div className="scrollbox" tabIndex={0} role="group" aria-label="Outputs that contain it">{hits.map((v) => <Check key={v.id} checked={!off.includes(v.id)} onChange={() => setOff(off.includes(v.id) ? off.filter((x) => x !== v.id) : [...off, v.id])} label={<>{CHANNEL_NAME[v.channel]}: {state.unit[v.signalUnitId]?.name} <StatusTag status={v.status} /></>} />)}</div>
-      <Button kind="main" disabled={!chosen.length} onClick={async () => { if (await send({ type: "variant.fix_all", variantIds: chosen.map((v) => v.id), find, replace }, `Changed ${chosen.length} outputs.`) !== undefined) onClose(); }}>Change {chosen.length} outputs</Button>
+      <Button kind="main" disabled={!chosen.length} onClick={async () => { if (await send({ type: "variant.fix_all", variantIds: chosen.map((v) => v.id), find, replace }, `Changed ${chosen.length} ${chosen.length === 1 ? "output" : "outputs"}.`) !== undefined) onClose(); }}>Change {chosen.length} {chosen.length === 1 ? "output" : "outputs"}</Button>
     </Dialog>
   );
 }
