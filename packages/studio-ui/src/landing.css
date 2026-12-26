@@ -1,0 +1,35 @@
+.lp{container-type:inline-size;background:#fff;color:#1b1713;font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow:hidden}
+.lp *{box-sizing:border-box}
+.lp h1,.lp h2,.lp h3{font-family:var(--head),"Hanken Grotesk",system-ui,sans-serif;margin:0;line-height:1.1;text-wrap:balance;letter-spacing:-.01em}
+.lp p,.lp ul,.lp ol,.lp dl,.lp dd{margin:0;padding:0}
+.lp section{padding:clamp(28px,6cqw,72px) clamp(20px,6cqw,80px)}
+.lp-nav{display:flex;gap:22px;align-items:center;padding:14px clamp(20px,6cqw,80px);background:var(--main);color:var(--on);font-size:14px}
+.lp-nav b{font:700 19px/1 var(--head),sans-serif;margin-right:auto}
+.lp .lp-hero{background:var(--main);color:var(--on);display:grid;gap:20px;align-items:center;padding-top:12px}
+.lp-hero h1{font-size:clamp(32px,6.4cqw,62px);font-weight:700}
+.lp-hero p{font-size:clamp(16px,1.9cqw,20px);margin-top:16px;max-width:34em}
+.lp-hero small{display:block;margin-top:12px;font-size:13px}
+.lp-btn{display:inline-block;margin-top:22px;padding:13px 24px;background:var(--deep);color:#fff;border-radius:99px;font-weight:650}
+.lp .art{width:100%;max-width:300px;justify-self:center;display:block}
+.lp-benefits ul,.lp-proof ul,.lp-steps ol,.lp-comparison ul{list-style:none;display:grid;gap:22px;margin-top:22px}
+.lp h2{font-size:clamp(23px,3.4cqw,36px);font-weight:700}
+.lp h3{font-size:18px;margin-bottom:6px}
+.lp .lp-proof{background:var(--deep);color:#fff}
+.lp .lp-steps{background:var(--tint)}
+.lp-steps li{border-top:3px solid var(--main);padding-top:14px}
+.lp-faq dl{display:grid;gap:16px;margin-top:20px}
+.lp-faq dt{font-weight:700}
+.lp .lp-cta{background:var(--accent);color:var(--deep);display:flex;flex-wrap:wrap;gap:16px 32px;align-items:center;justify-content:space-between}
+.lp-cta .lp-btn{margin:0}
+.lp .lp-legal{padding-block:22px;font-size:13px;color:#5b544e}
+.lp-changed{outline:2px dashed var(--deep);outline-offset:-6px}
+.lp-proof.lp-changed{outline-color:#fff}
+.lp-answer .lp-hero h1{font-size:clamp(28px,4.6cqw,46px)}
+.lp-answer .art{max-width:210px}
+@container (min-width:560px){
+  .lp .lp-hero{grid-template-columns:1.25fr .75fr;gap:40px}
+  .lp .art{max-width:none}
+  .lp-benefits ul,.lp-steps ol{grid-template-columns:repeat(3,1fr);gap:32px}
+  .lp-proof ul{grid-template-columns:repeat(2,1fr);gap:28px 40px}
+  .lp-faq dl{grid-template-columns:repeat(2,1fr);gap:24px 40px}
+}

@@ -49,7 +49,15 @@ export interface Product {
   benefits: { title: string; text: string }[];
   steps: { title: string; text: string }[];
   xhs: { title: string; body: string };
-  ms: { headline: string; subhead: string };
+  ms: { headline: string; subhead: string; line?: string; offer?: string; page?: Localised };
+}
+/** Page sections written in the reader's language, never machine-swapped word by word. */
+export interface Localised {
+  cta: string;
+  benefitsTitle: string;
+  benefits: { title: string; text: string }[];
+  stepsTitle: string;
+  steps: { title: string; text: string }[];
 }
 export interface PackBrief {
   headline: string;

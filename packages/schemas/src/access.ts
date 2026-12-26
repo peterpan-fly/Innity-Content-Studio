@@ -172,3 +172,5 @@ export class AppError extends Error {
     this.name = "AppError";
   }
 }
+/** Next.js can load this file more than once, so `instanceof` misses errors made in another bundle. */
+export const isAppError = (e: unknown): e is AppError => e instanceof Error && e.name === "AppError" && "code" in e;

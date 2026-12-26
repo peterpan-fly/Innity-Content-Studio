@@ -3,6 +3,12 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
-  "dependencies": { "@ics/prototype": "workspace:*", "@ics/platform-specs": "workspace:*", "@ics/schemas": "workspace:*", "react": "19.3.1", "react-dom": "19.3.1" }
+  "exports": { ".": "./src/index.ts", "./landing": "./src/landing.tsx", "./styles.css": "./src/styles.css", "./landing.css": "./src/landing.css" },
+  "dependencies": {
+    "@ics/platform-specs": "workspace:*",
+    "@ics/prototype": "workspace:*",
+    "@ics/schemas": "workspace:*",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
 }

@@ -72,7 +72,12 @@ const glow: Product = {
     { title: "Drink", text: "Follow the serving on the pack." },
   ],
   xhs: { title: "早上一杯泡腾片，护肤从喝水开始", body: "赶着出门的早晨，很难再多做一步护肤。\n\n把 Flavettes Glow 泡腾片放进水里，等它溶解，喝完就可以出门。\n\n里面有什么？\n· 维生素C\n· 谷胱甘肽\n· 维生素E\n\n每天的份量请看包装说明。怀孕、哺乳或正在服药，先问药剂师。\n\n在屈臣氏、Guardian 都找得到，搜「Flavettes Glow」就可以。" },
-  ms: { headline: "Segelas setiap pagi untuk rutin kulit anda", subhead: "Vitamin C, L-glutathione dan vitamin E dalam satu tablet larut." },
+  ms: { headline: "Segelas setiap pagi untuk rutin kulit anda", subhead: "Vitamin C, L-glutathione dan vitamin E dalam satu tablet larut.", line: "Satu tablet, segelas air, dan rutin pagi anda bermula.", offer: "Cari Flavettes berdekatan anda",
+    page: {
+      cta: "Cari kedai", benefitsTitle: "Kenapa ramai simpan satu tiub di dapur",
+      benefits: [{ title: "Tiga bahan, satu gelas", text: "Vitamin C, L-glutathione dan vitamin E dalam satu tablet." }, { title: "Larut dan minum", text: "Masukkan ke dalam air dan minum. Tak perlu telan tablet besar." }, { title: "Mudah dicari", text: "Di Watsons, Guardian dan Caring, serta di Shopee dan Lazada." }],
+      stepsTitle: "Tiga langkah mudah", steps: [{ title: "Masukkan", text: "Letak satu tablet dalam segelas air." }, { title: "Tunggu", text: "Biar tablet larut sepenuhnya." }, { title: "Minum", text: "Ikut hidangan pada label." }],
+    } },
 };
 const hdrate: Product = {
   id: "hdrate", name: "Flavettes Effervescent H-DRATE", description: "A fizzy drink with hyaluronic acid, rice-derived ceramide and vitamin C.",
@@ -106,7 +111,7 @@ const vitc: Product = {
   ],
   steps: glow.steps,
   xhs: { title: "不爱吞药片？维C可以用喝的", body: "大颗的维C片总是拿起来又放下。\n\n泡腾片就简单多了：放进水里，等它溶解，喝掉。\n\nFlavettes 维生素C 1000mg，有橙味和百香果味。\n\n每天的份量请看包装，不要超过建议量。\n\n搜「Flavettes 维C泡腾片」就能找到。" },
-  ms: { headline: "Vitamin C harian anda, dalam segelas air", subhead: "Vitamin C 1000mg. Perisa oren atau markisa." },
+  ms: { headline: "Vitamin C harian anda, dalam segelas air", subhead: "Vitamin C 1000mg. Perisa oren atau markisa.", line: "Vitamin C 1000mg dalam segelas air. Pilih oren atau markisa.", offer: "Cari Flavettes berdekatan anda" },
 };
 
 // ---------------------------------------------------------------- Champs
@@ -129,7 +134,12 @@ const omega: Product = {
     { title: "Keep it out of reach", text: "Children should take it with an adult nearby." },
   ],
   xhs: { title: "挑食娃的早餐桌，妈妈可以轻松一点", body: "早餐只吃三口就要出门，这种早上很多家庭都有。\n\nChamps 综合维他命加 Omega-3 是水果味的咀嚼片：\n· 维他命 A、B、C、D、E\n· Omega-3 鱼油 62.5mg\n\n4到8岁和9到12岁的份量不一样，请看包装。\n\n维他命不能代替正餐。孩子有健康状况或正在吃药，先问医生。\n\n搜「Champs 儿童综合维他命」。" },
-  ms: { headline: "Untuk pagi yang sentiasa kelam-kabut", subhead: "Tablet kunyah perisa buah dengan vitamin A, B, C, D, E dan omega-3." },
+  ms: { headline: "Untuk pagi yang sentiasa kelam-kabut", subhead: "Tablet kunyah perisa buah dengan vitamin A, B, C, D, E dan omega-3.", line: "Kasut, beg, botol air, Champs. Siap.", offer: "Cari Champs berdekatan anda",
+    page: {
+      cta: "Cari kedai", benefitsTitle: "Apa yang ada dalam botol",
+      benefits: [{ title: "Sebiji tablet kunyah", text: "Perisa buah, jadi anak tak perlu telan tablet." }, { title: "Vitamin dan omega-3 bersama", text: "Vitamin A, B, C, D dan E dengan minyak ikan omega-3 62.5mg." }, { title: "Hidangan ikut umur", text: "Label memberi hidangan untuk umur 4 hingga 8 dan 9 hingga 12 tahun." }],
+      stepsTitle: "Cara memberi", steps: [{ title: "Semak umur", text: "Cari kumpulan umur anak pada label." }, { title: "Beri bersama makanan", text: "Label memberitahu masa yang sesuai." }, { title: "Simpan dengan selamat", text: "Jauhkan daripada kanak-kanak. Awasi anak semasa makan." }],
+    } },
 };
 const champsC: Product = {
   id: "champsc", name: "Champs Vitamin C 100mg", description: "Chewable vitamin C 100mg for children, in blackcurrant, orange and strawberry.",
@@ -336,7 +346,7 @@ export const BRANDS: SeedBrand[] = [
       tagline: "Four drops for four kinds of tired eyes", tone: "Calm and exact. Short sentences. Tells people when to see a doctor.", headingFont: "Outfit",
       valueProps: ["One drop for each need", "Easy to tell apart", "Small enough to carry"], competitors: ["Eye Mo", "Rohto", "Systane"],
       bannedWords: ["cure", "restore vision", "laser", "permanent", "guaranteed"], disclaimer: EYE, products: [moist, plus, relief],
-      theme: { main: "#0b8fa8", deep: "#06323d", tint: "#e3f6f8", accent: "#c7f03c", onMain: "#ffffff", art: "eyedrops" },
+      theme: { main: "#07788f", deep: "#06323d", tint: "#e3f6f8", accent: "#c7f03c", onMain: "#ffffff", art: "eyedrops" },
     },
     evidence: [
       { id: "y1", type: "feature", statement: "Eyeglo Regular cleans and soothes irritated eyes", quote: "Cleans and soothes irritated eyes", url: POH },

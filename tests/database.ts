@@ -1,4 +1,5 @@
-import { createOwnerDb, migrateDatabase } from "@ics/db";
+import { createOwnerDb } from "@ics/db";
+import { migrateDatabase } from "@ics/db/migrate";
 import { seedDatabase } from "../scripts/seed-data.ts";
 
 const base = process.env.TEST_DATABASE_HOST ?? "localhost:5432/ics_test";

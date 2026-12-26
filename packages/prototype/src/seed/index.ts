@@ -3,7 +3,7 @@ import { channelsFor, emptyState, livePage, makeVariant, packIdOf, refresh, run 
 import { decidePrompts } from "../import.ts";
 import type { Command } from "../commands.ts";
 import type { Context, Records, State } from "../types.ts";
-import { BRANDS, type SeedBrand } from "./brands.ts";
+import type { SeedBrand } from "./brands.ts";
 
 export { BRANDS } from "./brands.ts";
 export * from "./people.ts";

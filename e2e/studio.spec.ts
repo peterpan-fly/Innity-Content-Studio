@@ -1,0 +1,137 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+import { workspaceIdOf } from "@ics/prototype";
+
+async function signInAs(page: Page, name: string) {
+  await page.goto("/sign-in");
+  await page.getByRole("button", { name: new RegExp(`^${name}`) }).click();
+  await expect(page).toHaveURL("/");
+  await expect(page.getByRole("link", { name: "All brands" })).toBeVisible();
+}
+const send = (page: Page, workspace: string, cmd: object, headers: Record<string, string> = {}) =>
+  page.request.post(`/v1/workspaces/${workspaceIdOf(workspace)}/commands`, { data: cmd, headers: { origin: "http://localhost:3100", "idempotency-key": crypto.randomUUID(), ...headers } });
+
+test("nobody reaches anything before signing in", async ({ page }) => {
+  await page.goto("/");
+  await expect(page).toHaveURL(/sign-in/);
+  expect((await page.request.get("/v1/session")).status()).toBe(401);
+  expect((await page.request.get(`/v1/workspaces/${workspaceIdOf("champs")}`)).status()).toBe(401);
+});
+
+test("M0 exit: a client sees only their own brand", async ({ page }) => {
+  await signInAs(page, "Kumar Raj");
+  const brands = page.locator("#brand-switch");
+  await expect(brands.getByRole("option")).toHaveText(["Choose a brand", "Iroro"]);
+  await page.goto("/#flavettes-overview");
+  await expect(page.getByRole("heading", { name: "That brand wasn't found" })).toBeVisible();
+  const hidden = await page.request.get(`/v1/workspaces/${workspaceIdOf("flavettes")}`);
+  const absent = await page.request.get("/v1/workspaces/0f1a0000-0000-4000-8000-0000000000ff");
+  expect([hidden.status(), absent.status()]).toEqual([404, 404]);
+  expect((await hidden.json()).message).toBe((await absent.json()).message);
+  expect((await send(page, "flavettes", { type: "unit.archive", unitId: "x" })).status()).toBe(404);
+});
+
+test("M0 exit: an operator can't open a client they aren't assigned to", async ({ page }) => {
+  await signInAs(page, "Jason Lee");
+  for (const slug of ["flavettes", "champs", "eyeglo", "iroro"]) expect((await page.request.get(`/v1/workspaces/${workspaceIdOf(slug)}`)).status()).toBe(404);
+});
+
+test("a write from another site is refused", async ({ page }) => {
+  await signInAs(page, "Kumar Raj");
+  const res = await send(page, "iroro", { type: "unit.archive", unitId: "x" }, { origin: "https://elsewhere.example" });
+  expect(res.status()).toBe(403);
+});
+
+test("signals become a plan, the worker makes the content, and an edited page goes live", async ({ page, browser }) => {
+  await signInAs(page, "Kumar Raj");
+  await page.goto("/#iroro-campaigns");
+  await page.getByRole("button", { name: "New campaign" }).click();
+  await page.getByLabel("Name").fill("Merdeka hair care");
+  await page.getByLabel("Goal").fill("First purchase");
+  await page.getByRole("button", { name: "Create" }).click();
+  await expect(page.getByRole("heading", { name: "Merdeka hair care" })).toBeVisible();
+  await page.getByRole("button", { name: "Add signals" }).first().click();
+  await page.getByLabel("Or paste it here").fill("Campaign,Ad group,Headline\nMerdeka,Weekend hikers,Fresh after the trail");
+  await page.getByRole("button", { name: "Add these" }).click();
+  await page.getByRole("button", { name: "See the signals" }).click();
+  await page.getByRole("button", { name: "Build the plan" }).click();
+  await page.getByRole("button", { name: "Accept the plan" }).click();
+  await page.getByRole("button", { name: "Generate everything" }).click();
+  await expect(page.getByText("Everything in this plan has been made.")).toBeVisible({ timeout: 25_000 });
+
+  await page.getByRole("link", { name: /outputs$/ }).first().click();
+  const headline = page.getByLabel("Headline").first();
+  await headline.fill("Fresh hair after every trail");
+  await headline.blur();
+  await expect(page.getByText("Saved. This version needs approval.")).toBeVisible();
+  await page.getByRole("button", { name: "Approve this version" }).click();
+  await page.getByRole("button", { name: "Publish the page" }).click();
+  await expect(page.getByText("The page is live.")).toBeVisible();
+
+  // A visitor with no account and no JavaScript reads the whole page.
+  const visitor = await browser.newContext({ javaScriptEnabled: false });
+  const visit = await visitor.newPage();
+  await visit.goto("/p/iroro/weekend-hikers");
+  await expect(visit.getByRole("heading", { level: 1 })).toHaveText("Fresh hair after every trail");
+  await expect(visit.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+  expect((await visit.goto("/p/iroro/not-a-page"))?.status()).toBe(404);
+  await visitor.close();
+});
+
+test("the client approves and Innity's operator can't", async ({ page }) => {
+  await signInAs(page, "Aina Rahman");
+  await page.goto("/#champs-review");
+  await expect(page.getByRole("button", { name: "Fix many at once" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Choose packs to approve/ })).toHaveCount(0);
+  const state = (await (await page.request.get(`/v1/workspaces/${workspaceIdOf("champs")}`)).json()).state as { variant: Record<string, { id: string; status: string; contentHash: string }> };
+  const waiting = Object.values(state.variant).find((v) => v.status === "needs_review")!;
+  expect((await send(page, "champs", { type: "variant.approve", items: [{ variantId: waiting.id, contentHash: waiting.contentHash }] })).status()).toBe(403);
+});
+
+test("an invited person makes an account and joins one brand", async ({ page, browser }) => {
+  await signInAs(page, "Kumar Raj");
+  await page.goto("/#iroro-people");
+  await page.getByRole("button", { name: "Invite someone" }).click();
+  await page.getByLabel("Email").fill("new.person@client.example");
+  await page.getByRole("button", { name: "Create the invitation" }).click();
+  await expect(page.getByText(/new.person@client.example is invited/)).toBeVisible();
+  const { account } = await (await page.request.get(`/v1/workspaces/${workspaceIdOf("iroro")}`)).json();
+  const link = account.invitations.find((i: { email: string }) => i.email === "new.person@client.example").link as string;
+
+  const context = await browser.newContext();
+  const guest = await context.newPage();
+  await guest.goto(link);
+  await guest.getByLabel("Your name").fill("New Person");
+  await guest.getByLabel("Choose a password").fill("a-long-enough-password");
+  await guest.getByRole("button", { name: "Create account and join" }).click();
+  await expect(guest.getByRole("button", { name: /^New Person/ })).toBeVisible();
+  await expect(guest.locator("#brand-switch").getByRole("option")).toHaveText(["Choose a brand", "Iroro"]);
+  await guest.goto(link);
+  await expect(guest.getByRole("heading", { name: "This invitation can't be used" })).toBeVisible();
+  await context.close();
+});
+
+const SCREENS = ["home", "flavettes-overview", "champs-brand", "eyeglo-page", "champs-campaigns-cca", "eyeglo-prompts", "champs-review", "flavettes-pack-ufa4", "iroro-publish", "eyeglo-calendar", "champs-results", "flavettes-connections", "champs-people", "iroro-account"];
+for (const [label, width] of [["desktop", 1280], ["phone", 390]] as const)
+  test(`every screen is accessible and fits on a ${label}`, async ({ page }) => {
+    test.setTimeout(90_000);
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.setViewportSize({ width, height: 844 });
+    await signInAs2(page);
+    for (const screen of SCREENS) {
+      await page.goto(`/#${screen}`);
+      await expect(page.locator("main h1").first(), screen).toBeVisible();
+      await expect(page.getByText("Loading…"), screen).toHaveCount(0);
+      expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${screen} scrolls sideways`).toBeLessThanOrEqual(0);
+      const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+      expect.soft(violations.map((v) => `${v.id}: ${v.nodes[0]?.target} (${v.nodes.length}) ${v.nodes[0]?.failureSummary?.slice(0, 200)}`), screen).toEqual([]);
+    }
+    expect(errors).toEqual([]);
+  });
+/** On a phone the signed-in name sits inside the closed menu. */
+async function signInAs2(page: Page) {
+  await page.goto("/sign-in");
+  await page.getByRole("button", { name: /^Farah Idris/ }).click();
+  await expect(page.getByRole("heading", { name: /waiting for review/ })).toBeVisible();
+}

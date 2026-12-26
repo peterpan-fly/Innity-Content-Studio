@@ -21,6 +21,7 @@ export function briefFor(state: State, unit: Unit): PackBrief {
   if (unit.brief) return unit.brief;
   const p = productOf(state, unit);
   if (unit.locale.startsWith("ms")) return { headline: p.ms.headline, subhead: p.ms.subhead, hook: p.ms.headline };
+  if (unit.locale.startsWith("zh")) return { headline: unit.name, subhead: p.xhs.title, hook: unit.name };
   const topic = sentence(unit.name.replace(/[?？]$/, ""));
   return unit.kind === "prompt"
     ? {
@@ -32,13 +33,40 @@ export function briefFor(state: State, unit: Unit): PackBrief {
     : { headline: topic, subhead: `${p.angles[0]!.line} ${p.description}`, hook: p.angles[1]!.line };
 }
 
+/** Page furniture in the reader's language, so a Malay or Chinese page isn't left half in English. */
+const FURNITURE: Record<string, { benefits: string; steps: string; faq: string; button: string }> = {
+  ms: { benefits: "Kenapa pilih ini", steps: "Cara guna", faq: "Soalan lazim", button: "Cari kedai" },
+  zh: { benefits: "为什么选它", steps: "怎么用", faq: "常见问题", button: "查看哪里买" },
+};
+
+/** Uses the copy written for the reader's language. Falls back to English where there is none yet. */
+function inLanguage(p: Product, campaign: Campaign, locale: string) {
+  if (locale.startsWith("ms") && p.ms.line) {
+    const lines = [p.ms.line, p.ms.subhead, p.ms.headline];
+    return {
+      local: p.ms.page, campaign: { ...campaign, offer: p.ms.offer ?? campaign.offer },
+      product: { ...p, description: p.ms.subhead, benefits: p.ms.page?.benefits ?? p.benefits, steps: p.ms.page?.steps ?? p.steps, angles: p.angles.map((a, i) => ({ ...a, line: lines[i % 3]! })) },
+    };
+  }
+  if (locale.startsWith("zh")) {
+    const parts = p.xhs.body.split("\n\n");
+    const offer = parts.at(-1)!.replace(/。$/, "");
+    const points = parts.flatMap((x) => x.split("\n")).filter((x) => x.startsWith("·")).map((x) => x.slice(1).trim());
+    return {
+      local: undefined, campaign: { ...campaign, offer },
+      product: { ...p, description: parts[0]!, benefits: (points.length ? points : [p.xhs.title]).map((title) => ({ title, text: title })), angles: p.angles.map((a, i) => ({ ...a, line: [parts[1] ?? parts[0]!, parts[0]!, p.xhs.title][i % 3]!.split("\n")[0]! })) },
+    };
+  }
+  return { product: p, campaign, local: undefined };
+}
+
 /**
  * Stands in for the model writers. Always returns the same content for the same unit, which is what
  * the tests and the recorded-response mode in M1 rely on. `slot` picks one of the product's angles.
  */
-export function compose(state: State, campaign: Campaign, unit: Unit, channel: Channel, slot = 0): { content: VariantContent; hypothesis?: string } {
+export function compose(state: State, source: Campaign, unit: Unit, channel: Channel, slot = 0): { content: VariantContent; hypothesis?: string } {
   const brand = state.brand.brand!;
-  const p = productOf(state, unit);
+  const { product: p, campaign, local } = inLanguage(productOf(state, unit), source, unit.locale);
   const b = briefFor(state, unit);
   const angle = p.angles[slot % p.angles.length]!;
   const slug = slugify(unit.name) || slugify(p.name) + "-" + unit.id.slice(-4);
@@ -61,15 +89,17 @@ export function compose(state: State, campaign: Campaign, unit: Unit, channel: C
         const key = id(type);
         if (key) blocks[key] = data;
       };
-      put("hero", { headline: b.headline, subhead: answer && b.answer ? b.answer : b.subhead });
-      put("benefits", { items: p.benefits });
-      put("steps", { items: p.steps });
+      const general = FURNITURE[unit.locale.slice(0, 2)];
+      const words = general && { ...general, ...(local && { benefits: local.benefitsTitle, steps: local.stepsTitle, button: local.cta }) };
+      put("hero", { headline: b.headline, subhead: answer && b.answer ? b.answer : b.subhead, ...(words && { cta: words.button }) });
+      put("benefits", { items: p.benefits, ...(words && { title: words.benefits }) });
+      put("steps", { items: p.steps, ...(words && { title: words.steps }) });
       // Prompts that share this question become sections of this page.
       const sections = Object.values(state.unit).filter((u) => u.status === "active" && u.promptOutcome?.type === "section" && u.promptOutcome.targetPageId === unit.id);
       const faq = base.blocks.find((x) => x.type === "faq");
       if (faq && sections.length)
-        put("faq", { items: [...sections.map((u) => ({ title: u.name, text: `${p.description} The label gives the serving.` })), ...(faq.data.items ?? [])] });
-      put("cta", { headline: campaign.offer });
+        put("faq", { ...(words && { title: words.faq }), items: [...sections.map((u) => ({ title: u.name, text: `${p.description} The label gives the serving.` })), ...(faq.data.items ?? [])] });
+      put("cta", { headline: campaign.offer, ...(words && { cta: words.button }) });
       return {
         content: {
           type: "page", basePageId: base.id, slug, blocks,
@@ -126,7 +156,7 @@ export function compose(state: State, campaign: Campaign, unit: Unit, channel: C
     case "x":
       return { content: { type: "post", format: "thread", caption: fit(250, `${b.hook} ${angle.line}`, angle.line), hashtags: [`#${brand.name}`], disclosure: undecided }, hypothesis: angle.hypothesis };
     case "threads":
-      return { content: { type: "post", format: "image", caption: `${b.hook}\n\nWhat do you look for first?`, hashtags: [], disclosure: undecided }, hypothesis: angle.hypothesis };
+      return { content: { type: "post", format: "image", caption: `${b.hook}\n\n${unit.locale.startsWith("en") ? "What do you look for first?" : angle.line}`, hashtags: [], disclosure: undecided }, hypothesis: angle.hypothesis };
     case "linkedin":
       return {
         content: { type: "post", format: "image", caption: `${b.headline}\n\n${p.description} ${p.benefits[0]!.text}\n\nFor pharmacists and retail partners: ask your ${brand.name} representative for the shelf pack.`, hashtags: [`#${brand.name}`], disclosure: undecided },
