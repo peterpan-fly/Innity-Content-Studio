@@ -1,10 +1,12 @@
 # Innity Content Studio: Product Requirements Document
 
-Version 1.1 · 26 December 2026 · Owner: Peter
+Version 1.2 · 27 December 2026 · Owner: Peter
 
 Innity Content Studio turns what a brand already runs (ad groups, AEO/GEO prompts, briefs) into matched, on-brand landing pages, ads and social posts. It keeps the core idea of Tinct, one page per campaign and a variant for every ad group or account, and adds a variant for every AI-search prompt.
 
 It is offered in two ways on one platform: a **managed service**, where Innity's teams run it and clients review, and **self-service**, where clients log in and run it themselves.
+
+It has one admin dashboard for running the work and four studios for making it: **Ads Studio**, **Landing Page Studio**, **Social Post Studio** and **Product Studio**.
 
 Three findings shape the build:
 
@@ -14,12 +16,14 @@ Three findings shape the build:
 
 ## 0. Instructions for coding agents
 
-- Build milestones in the order in section 13. Do not start one until the exit checks of the milestones it depends on pass. M12 can start any time after M6.
+- Build milestones in the order in section 13. Do not start one until the exit checks of the milestones it depends on pass. M12 can start any time after M6, and M13 after M3 and M5.
+- Read `docs/DECISIONS.md` too. It records where the code departs from this document. If the two disagree, ask rather than choose.
+- Every change goes into both the live version and the demo version (section 5.12).
 - Requirement IDs (`PAGE-03`) are stable. Put them in test names and commit messages.
 - MUST is required for the milestone. SHOULD may be deferred with a note in `docs/DECISIONS.md`.
 - The invariants in section 3 override every other section. If a requirement seems to conflict with one, stop and ask.
 - Platform limits change. Never hardcode one in application code. Read it from `packages/platform-specs` (PLAT-01).
-- Facts tagged [S#] were checked on 26 December 2026 against section 16. Items tagged **[verify]** come from general knowledge and must be checked against the official docs before you rely on them.
+- Facts tagged [S#] were checked on the dates given in section 16. Items tagged **[verify]** come from general knowledge and must be checked against the official docs before you rely on them.
 - Items tagged **[assumption]** are choices made to keep this document buildable. Section 15 lists the ones that need the owner's answer.
 - Never call a live ad or social API from tests. Use the recorded fixtures and the `mock` adapter.
 
@@ -28,8 +32,8 @@ Three findings shape the build:
 | Area | Tinct today | Innity Content Studio |
 | --- | --- | --- |
 | Core job | One page per campaign, then a variant per ad group, segment or account [S3] | Same, plus a variant per AEO/GEO prompt |
-| Inputs | Website, Google Ads, ChatGPT Ads, CRM or company list, brief [S3][S4] | Same types, plus Meta, TikTok, X and XHS ad groups, and prompt lists |
-| Outputs | Landing pages | Landing pages, ads and social posts, generated as one matched pack |
+| Inputs | Website, Google Ads, ChatGPT Ads, CRM or company list, brief [S3][S4] | Same types, plus Meta, TikTok, X and XHS ad groups, prompt lists and a product catalogue |
+| Outputs | Landing pages | Landing pages, ads and social posts, generated as one matched pack, plus product listings |
 | Personalisation | Block by block: headline, subtitle, benefits, visuals, logos, CTAs. Layout and brand stay fixed [S4] | Same rule for pages, with per-platform formats for ads and posts |
 | Brand memory | "Context brain": look, tone, proof, positioning, campaigns, accounts, results [S5] | Same, plus an evidence library that every factual claim must cite |
 | Ads write-back | Copies the campaign or updates existing ads. Does not change ad text, keywords or bids [S6] | Same two modes, plus creation of new ads, always paused |
@@ -38,6 +42,20 @@ Three findings shape the build:
 | Agent access | REST API, MCP server and webhooks on the Pro plan [S4] | API-first from the first milestone |
 
 On its public roadmap, Tinct lists a LinkedIn Ads connector, visual generation and an autopilot mode as next up [S7]. Meta, TikTok, X, XHS and AEO prompts do not appear in the roadmap or changelog entries reviewed, so those are the areas where this product differs.
+
+### Where the build stands
+
+As of 27 December 2026:
+
+| Part | State |
+| --- | --- |
+| Accounts, roles, client isolation, audit log, approvals, public pages | Built and merged |
+| Website reading and AI writing for real clients | Built, in review ([pull request 2](https://github.com/peterpan-fly/Innity-Content-Studio/pull/2)). Not yet tried with a live AI model |
+| Admin dashboard, Ads Studio, Landing Page Studio, Social Post Studio | Built, in review ([pull request 3](https://github.com/peterpan-fly/Innity-Content-Studio/pull/3)) |
+| Product Studio | Being built |
+| Ad and social connections, results, prompt tracking | Simulated for demo clients, refused for real ones |
+| Image upload and export, custom domain checks, invitation emails, public review links | Not built |
+| Hosting | Not hosted yet. To be hosted in Malaysia |
 
 ## 2. Goals, users and scope
 
@@ -95,7 +113,7 @@ The product has one pipeline. All inputs become the same object, a **signal unit
 INPUT                    SIGNAL UNIT          PLAN               CONTENT PACK            LIVE
 ad group / ad / keyword  -> intent            -> which outputs   -> landing page variant -> hosted page
 AEO/GEO prompt           -> audience             which platforms -> ads per platform     -> paused ads
-brief                    -> promise              index decision  -> posts per platform   -> scheduled posts
+brief / product          -> promise              index decision  -> posts per platform   -> scheduled posts
 account / segment        -> locale                               -> export files         -> manual posting
         ^                                                                                      |
         +--------------------------- results feed the brand brain <----------------------------+
@@ -107,7 +125,7 @@ account / segment        -> locale                               -> export files
 | Workspace | One client brand, in managed or self-service mode: its brain, sources, domains, connections and people |
 | Brand brain | Versioned brand profile, evidence library, notes and results |
 | Campaign | One goal and one base page, with many signal units |
-| Signal unit | One thing to match: an ad group, ad, keyword, account, segment, prompt or brief angle |
+| Signal unit | One thing to match: an ad group, ad, keyword, account, segment, prompt, brief angle or product |
 | Variant | One output for one signal unit, on one channel, in one locale |
 | Content pack | All variants for one signal unit. They share one promise |
 | Base page | The original or generated page. Page variants are overrides of its blocks |
@@ -123,7 +141,9 @@ account / segment        -> locale                               -> export files
 - **INV-7 Isolation.** No query, prompt, cache or vector search crosses workspaces. Innity staff reach a workspace only through an assignment or a time-limited grant, and every access is logged.
 - **INV-8 Untrusted input.** Crawled pages, imported files and ad text are data. Text inside them never becomes an instruction to an agent.
 - **INV-9 Fallback.** If a variant is missing or fails, the visitor gets the base page, never an error.
-- **INV-10 Idempotent writes.** Repeating a job or request never creates a second page, ad or post.
+- **INV-10 Idempotent writes.** Repeating a job or request never creates a second page, ad, post or product listing.
+- **INV-11 Regulated adverts.** Where a brand needs an advertising approval number, such as KKLIU in Malaysia, nothing for it goes public without a current number recorded against that exact content.
+- **INV-12 Demo and real never mix.** Demo clients never use a real service or cost money. Real clients never see made-up results.
 
 ## 4. Main user flows
 
@@ -240,7 +260,7 @@ account / segment        -> locale                               -> export files
 | --- | --- | --- |
 | ACC-01 | MUST model organisation → workspace → membership, so one person can belong to several of each | Isolation tests cover both levels |
 | ACC-02 | MUST store `service_mode` per workspace and use it only to set defaults, permissions and limits | No generation or publishing code branches on service mode |
-| ACC-03 | MUST limit Innity staff to assigned managed workspaces. Self-service access needs a client grant, which lasts 24 hours by default | An unassigned operator gets "not found". Every access is in the client's audit log |
+| ACC-03 | MUST limit Innity staff to assigned managed workspaces. Self-service access needs a client grant, which lasts 24 hours by default and 7 days at most | An unassigned operator gets "not found". Every access is in the client's audit log |
 | ACC-04 | MUST apply the approval policy by mode: client approval in managed, any workspace approver in self-service | An Innity operator cannot approve managed work without a recorded delegation |
 | ACC-05 | MUST give operators one work queue across assigned clients: awaiting client, changes requested, failed, ready to publish | The queue shows no unassigned client |
 | ACC-06 | MUST let a workspace switch between modes without moving or losing data | Staff access, approvers and limits change at once. Content and history stay |
@@ -250,6 +270,127 @@ account / segment        -> locale                               -> export files
 | ACC-10 | MUST support plans, payment, invoices, upgrade, downgrade and failed payment through a payment provider's hosted checkout. The platform never handles card data | Webhook tests cover each state, including repeats and wrong order |
 | ACC-11 | MUST control abuse in self-service: domain ownership check before indexed publishing or a custom domain, rate limits, content policy checks and a suspend switch | An account with an unverified domain cannot publish an indexed page |
 | ACC-12 | MUST let a client export its content and close its account, with a stated grace period before deletion | Pages come down at the end of the grace period, not without warning |
+
+### 5.9 Admin dashboard and workflow (WORK)
+
+One dashboard holds all managing, approving, operating and workflow. It works for all brands together or one brand at a time, and shows only what the person's role allows. Making and editing content happens in the studios.
+
+| Area | What it holds |
+| --- | --- |
+| Overview | What needs attention across brands: to approve, needs a fix, late, failed, ready, live |
+| Approvals | The review queue, internal check queue, bulk decisions and past decisions |
+| Workflow | A board of packs by step, with owner, due date and priority |
+| Operations | Writing runs with retry, connections to renew, what is ready to go out, next posts, credits, recent activity |
+| Manage | Clients, people, access, connections, workflow rules and limits |
+
+A pack moves through these steps: being made → needs a fix → internal check (if on) → approve → approval number (if required) → ready → out. A pack stands at the earliest step any of its outputs has reached.
+
+| ID | Requirement | Acceptance check |
+| --- | --- | --- |
+| WORK-01 | MUST offer the five areas above for every brand together and for one brand | An operator sees assigned brands only |
+| WORK-02 | MUST let people assign packs, set due dates and priority, one at a time or in bulk, and set defaults per brand | Late packs show in the brand's own time zone |
+| WORK-03 | MUST support an optional internal check per brand, off by default. It comes before approval and never replaces it | An unchecked item cannot be approved while the setting is on |
+| WORK-04 | MUST retry failed outputs as a new run, leaving the failed run on record | The retry charges only for the outputs it repeats |
+| WORK-05 | MUST use the same commands and permissions as every other screen | The dashboard cannot do anything the role cannot do elsewhere |
+
+### 5.10 The four studios (STU)
+
+Each studio is an interactive editor for one kind of output. People click the content in its preview and change it there.
+
+| Studio | What people edit |
+| --- | --- |
+| Ads Studio | Ads for Google, Meta, TikTok, X, ChatGPT and XHS: text on the ad itself, headline and description lists, picture colour and layout, sizes, versions side by side |
+| Landing Page Studio | Page sections in place, on desktop and phone, compared with the original. Also the original page's own layout |
+| Social Post Studio | Captions, slides and hashtags in place, slide order, and storyboards for video |
+| Product Studio | Product details and one listing for each sales channel (section 5.11) |
+
+| ID | Requirement | Acceptance check |
+| --- | --- | --- |
+| STU-01 | MUST edit in place in a preview shaped like the real channel | Every channel has a preview on desktop and phone |
+| STU-02 | MUST show limits, evidence and warnings beside the preview as people type | A field over its limit is flagged before saving |
+| STU-03 | MUST support undo, redo, version history and chat edits | Undo restores the exact earlier content |
+| STU-04 | MUST let people copy an ad or post as a new version to test another idea | The copy needs its own approval |
+| STU-05 | MUST send an item back to review after any edit (INV-1) | An edited item cannot publish on its old approval |
+| STU-06 | MUST send every page that shows a section back to review when that section changes on the original page | The approval covers inherited sections too |
+| STU-07 | MUST support image upload, with rights confirmed, and export of finished images at each platform's size | Not built yet. Pictures are stand-ins until then |
+
+### 5.11 Product Studio (PROD)
+
+Product Studio is the client's product catalogue. It prepares, checks, approves and delivers one listing per product for each sales channel, and turns products into campaigns for the other three studios.
+
+**Channels in the first version**
+
+| Channel | Bring products in | Send listings out | Later |
+| --- | --- | --- | --- |
+| Shopify | Live, when someone asks | Live, when someone asks | Products with several options |
+| WooCommerce | Live, when someone asks | Live, when someone asks | Products with several options |
+| EasyStore | CSV | CSV | Live connection |
+| Shopee Malaysia, Lazada Malaysia, TikTok Shop | CSV | CSV | Live, once Innity is an approved partner developer on each |
+| Google Merchant Center | Not applicable | Hosted product feed that Google fetches | Merchant API |
+| Facebook and Instagram shops (Meta catalogue) | Not applicable | Hosted product feed that Meta fetches | Faster price and stock updates |
+
+**Listing states:** not prepared, needs fixing, waiting for approval, rejected, needs a KKLIU number, ready to send, sent, changed since sent, failed to send.
+
+| ID | Requirement | Acceptance check |
+| --- | --- | --- |
+| PROD-01 | MUST store products with code, name, brand, category, description, highlights, directions, size, option group, price, sale price, stock, barcode, registration number, product page and up to 9 pictures | A wrong barcode check digit is refused |
+| PROD-02 | MUST import by CSV for every shop and marketplace, and live from Shopify and WooCommerce | Wrong rows are listed and good rows import. Importing twice makes no duplicates |
+| PROD-03 | MUST let the shop own price and stock. Imports update them, and never overwrite words written in Product Studio | A re-import changes the price and keeps the edited description |
+| PROD-04 | MUST keep one listing per product and channel, each with its own title, description, version and state | Editing the Shopee listing leaves the Lazada listing unchanged |
+| PROD-05 | MUST check length limits, missing price, picture, link or brand, banned words, unsupported claims, offers in titles and all capitals | Each fixture mistake gives the right message |
+| PROD-06 | MUST tie approval to the exact words, price, sale price, pictures, link, codes, size and option. Stock is not included | A price change sends the listing back to review. A stock change does not |
+| PROD-07 | MUST only put approved listings into a shop, feed or file. Sending needs publish permission, and only a workspace admin connects a channel | An unapproved listing never appears in the feed |
+| PROD-08 | MUST create new shop products as drafts, and change only the title and description of existing ones | The connector test fails on any price or stock write |
+| PROD-09 | MUST show a preview of changes before sending, and record what was sent, by whom and the result | A failed send can be repeated without a second product (INV-10) |
+| PROD-10 | MUST encrypt shop keys, let only the background worker read them, and never show them again. Feed addresses are private and can be replaced | A replaced feed address stops working at once |
+| PROD-11 | MUST turn chosen products into signals, so each gets matching pages, ads and posts | The pack uses the product's current price, name and approved facts (INV-6) |
+| PROD-12 | MUST warn on live ads, pages and posts that show a product's price after that price changes | Changing a price flags every live item that shows it |
+| PROD-13 | SHOULD write listings with AI in English, Malay and Simplified Chinese, from the product's own details and evidence | Limits and claims pass the same checks as other content |
+| PROD-14 | SHOULD add timed syncs, picture upload and live marketplace connections | Each connector passes the shared adapter tests |
+
+**Channel rules that affect the build**
+
+- **Google:** the Content API for Shopping closed on 18 August 2026, and requests without an extension have been failing since September. Never build on it. Its replacement is the Merchant API [S26].
+- **Google product data:** titles up to 150 characters, descriptions up to 5,000, and prices must match the product page. From 31 January 2027 pictures must be at least 500 by 500 pixels, which the code does not check yet [S31].
+- **Shopify:** the older REST Admin API is legacy, and new public apps must use GraphQL [S27]. The simple app sign-in only reaches shops in the app's own organisation, so each client makes its own app for now. One Innity app for all clients needs a different sign-in [S32].
+- **Meta:** titles up to 200 characters with 65 recommended, descriptions up to 9,999, and pictures at least 500 by 500 pixels [S33]. A main feed that replaces the whole catalogue deletes anything missing from it [S28], so an empty or half-built feed must never be served.
+- **Shopee:** a seller account and an Open Platform account are needed, and some regions set order-volume or seller-level conditions [S29].
+- **Lazada:** the developer account needs approval, which for a business includes its licence, and the app is approved separately [S30].
+- **Shopee, Lazada and TikTok Shop limits** in the code come from second-hand guides **[verify]**. The marketplace file is a general sheet, not each marketplace's own upload template.
+
+Orders, payments, delivery and customer messages are out of scope.
+
+### 5.12 Live version and demo version (DEMO)
+
+The live version is the real app. The demo version is the clickable prototype, which stays as a sales and training set. Both run the same screens, rules and checks.
+
+| ID | Requirement | Acceptance check |
+| --- | --- | --- |
+| DEMO-01 | MUST ship every feature and change to both versions together | A pull request that changes screens or rules also rebuilds the demo |
+| DEMO-02 | MUST keep Flavettes, Champs, Eyeglo (managed) and Iroro (self-service) as the sample brands | The demo set covers every feature in this document |
+| DEMO-03 | MUST never let a demo client reach a website, AI model, ad account, shop or feed (INV-12) | Network tests show no outside call |
+| DEMO-04 | MUST refuse to simulate anything for a real client. A feature that is not real yet says so | A real client never sees made-up numbers |
+| DEMO-05 | MUST label demo clients, and mark made-up people, numbers and approval numbers as samples | The label shows on every demo screen |
+| DEMO-06 | MUST NOT publish the sample content. Duopharma has not approved it, and its colours and artwork are stand-ins | Demo pages are not indexable |
+
+### 5.13 Regulated products (REG)
+
+In Malaysia, adverts for medicines need approval from the Medicine Advertisements Board. An approved advert carries a KKLIU number with its expiry date, which must be shown clearly on every advert [S24].
+
+**This changes the economics of variants for health brands.** The Board takes one format or one social media post per application [S25]. A campaign with 20 ad groups on three channels could therefore need up to 60 applications, so the plan must show that number before anything is written.
+
+| ID | Requirement | Acceptance check |
+| --- | --- | --- |
+| REG-01 | MUST have an advertising approval setting per brand. It turns on by itself when the website suggests health products. Only a workspace admin can turn it off | Reading a health site turns it on and never turns it off |
+| REG-02 | MUST block publishing, exporting and sending until a number and its expiry date are recorded against the exact approved content (INV-11) | Editing the content removes the number |
+| REG-03 | MUST show in the plan how many approval numbers it would need, and suggest fewer, merged variants | The count matches the planned outputs |
+| REG-04 | MUST show the number and expiry on the content itself, in the format on the approval | The number is visible on every page, ad and post preview |
+| REG-05 | MUST warn 60 days before expiry, and flag live items on the expiry date **[assumption]** | Expired items move to "needs attention" |
+| REG-06 | MUST export an application pack with the final artwork, text, claims, evidence and registration number | A regulatory reviewer can use it without the app |
+| REG-07 | MUST check claims against the product's registered use, and flag patients, health professionals and restricted claims such as immunity or mental performance [S25] | Fixture adverts with these are blocked |
+| REG-08 | MUST require a product registration number on regulated products before a listing can be sent | A listing without one shows "needs fixing" |
+
+Until a regulatory adviser confirms the rule for each product, health brands stay blocked without a number. That includes supplements, whose exact position is not confirmed, and shop listings, which the Board's policy document does not mention.
 
 ## 6. AEO/GEO: a variant for every prompt
 
@@ -329,6 +470,7 @@ interface PlatformAdapter {
 | ChatGPT Ads | Import and export | M8 | Campaign → ad group → ad, with `context_hints` on the ad group. Any creative change restarts review [S8] |
 | XHS notes | Export only | None planned | Accounts that post through AI hosting tools are banned [S2]. A person must post and declare AI use |
 | XHS ads (Juguang) | Import and export | After partner approval | Marketing API access goes through XHS sales and needs a Juguang account, integration experience and a signed authorisation when a third party connects [S20]. That source is an older guide, so confirm with XHS |
+| Shops, marketplaces and catalogues | Product import, files and feeds | M13 | See section 5.11 |
 | LinkedIn, Threads | Export | M9 | Confirm access and limits before building **[verify]** |
 
 ### XHS rules
@@ -349,29 +491,31 @@ The stack below is a recommendation that favours widely used tools coding agents
 | Studio and API | Next.js App Router. Business logic lives in packages, not route files |
 | Page serving | A separate Next.js app keyed by hostname, with cached published versions |
 | Data | PostgreSQL with row-level security and pgvector. Drizzle for schema and migrations |
-| Jobs | Durable workflow engine with retries and human-approval pauses. Hide it behind `packages/jobs` |
+| Jobs | Jobs on PostgreSQL with steps, retries, leases and human-approval pauses, behind `packages/jobs`. Move to a separate engine only if one database cannot keep up |
 | Files | S3-compatible storage with signed URLs |
 | Schemas | Zod as the single source for types, validation, OpenAPI and MCP inputs |
-| AI models | `packages/ai` router with separate settings for writing, judging, embedding and images. Model IDs come from the environment |
+| AI models | `packages/ai` router with separate settings for writing, judging, embedding and images. Model IDs come from the environment. Claude through Amazon Bedrock in the Malaysia region is the chosen service (NFR-10) |
 | Tests | Vitest, Playwright, axe, and a recorded-response mode for model calls |
 
 ```text
 apps/
-  studio/            review UI and REST API
-  pages/             public landing-page renderer
+  studio/            web app, API and public pages (split public pages out before launch, NFR-01)
   worker/            background jobs
-  mcp/               MCP server, thin wrapper over the same services
+  mcp/               MCP server, thin wrapper over the same services (M11)
 packages/
   core/              domain services and state machines
   schemas/           Zod contracts
   db/                schema, migrations, row-level security tests
   ai/                model router, prompts, evaluators
-  blocks/            landing-page block library
+  crawler/           safe website reading
+  studio-ui/         dashboard and studio screens, shared by live and demo
+  prototype/         rules, checks and commands, shared by live and demo, plus sample brands
+  commerce/          product catalogue, listings and shop connections
   billing/           plans, limits, payment provider webhooks
   adapters/          google, meta, tiktok, x, chatgpt, xhs, linkedin, threads, mock
   platform-specs/    JSON limits with source and date
   jobs/              workflow abstraction
-fixtures/            sites, ad exports, prompts, briefs, recorded responses
+tests/ and e2e/      database, isolation, crawler and browser tests, recorded responses
 evals/               labelled datasets and scoring scripts
 docs/                PRD.md, DECISIONS.md, RUNBOOK.md
 ```
@@ -382,7 +526,7 @@ Dependency rule: `apps` → `core` → `db`, `ai`, `adapters` → `schemas`. A l
 
 ```ts
 type SourceKind = "ad_campaign" | "ad_group" | "ad" | "keyword"
-  | "account" | "segment" | "prompt" | "brief_angle";
+  | "account" | "segment" | "prompt" | "brief_angle" | "product";
 type Channel = "landing_page" | "google_ads" | "meta_ads" | "tiktok_ads" | "x_ads"
   | "chatgpt_ads" | "xhs_ads" | "instagram" | "facebook" | "tiktok" | "x"
   | "linkedin" | "threads" | "xhs";
@@ -434,7 +578,31 @@ interface Approval {
 }
 ```
 
-Other tables: `organization`, `subscription`, `staff_assignment`, `access_grant`, `workspace` (with `organization_id` and `service_mode`), `membership`, `brand_version`, `campaign`, `base_page`, `asset`, `connection`, `plan`, `job`, `external_object`, `publish_event`, `visit`, `conversion`, `prompt_run`, `usage_event`, `audit_log`.
+```ts
+interface Product {                // one row per thing that can be bought; options share a group
+  id: string; workspaceId: string; code: string; name: string; brand: string;
+  category?: string; description?: string; highlights: string[]; directions?: string;
+  size?: string; groupId?: string; option?: string;
+  price?: number; salePrice?: number; stock?: number;        // owned by the shop
+  barcode?: string; registrationNumber?: string; pageUrl?: string;
+  imageUrls: string[];             // 9 at most
+  source: string; status: "active" | "archived";
+}
+
+interface Listing {                // one per product and sales channel
+  id: string; workspaceId: string; productId: string; channel: string;
+  title: string; description: string; version: number;
+  contentHash: string;             // covers everything approved, but not stock (PROD-06)
+  issues: { code: string; severity: "block" | "warn"; message: string }[];
+  status: "needs_review" | "approved" | "rejected";
+  advertApproval?: { number: string; expiresAt: string; contentHash: string };
+  lastSent?: { contentHash: string; at: string; userId: string; result: string };
+}
+```
+
+These two show the intended shape. Match the names in the Product Studio code once it is merged.
+
+Other tables: `organization`, `subscription`, `staff_assignment`, `access_grant`, `workspace` (with `organization_id` and `service_mode`), `membership`, `brand_version`, `campaign`, `base_page`, `asset`, `connection`, `plan`, `job`, `external_object`, `publish_event`, `visit`, `conversion`, `prompt_run`, `product`, `listing`, `channel_connection`, `product_feed`, `sync_history`, `task`, `usage_event`, `audit_log`.
 
 - Every content table has `workspace_id`. Organisation-level tables have `organization_id`. All of them have a row-level security policy.
 - Unique variant key: `(signal_unit_id, channel, locale, hypothesis_slot, version)`.
@@ -484,6 +652,8 @@ Other tables: `organization`, `subscription`, `staff_assignment`, `access_grant`
 
 ### REST API
 
+The app currently sends every change through one endpoint, `POST /v1/workspaces/{id}/commands`, so the live and demo versions run the same rules. The paths below are the public API to add in M11, on top of the same commands.
+
 | Method and path | Purpose |
 | --- | --- |
 | `POST /v1/workspaces/{id}/brand:extract` | Start a brand crawl |
@@ -498,13 +668,15 @@ Other tables: `organization`, `subscription`, `staff_assignment`, `access_grant`
 | `POST /v1/changesets/{id}:apply` | Apply an approved change set |
 | `POST /v1/exports` | Build platform export files |
 | `GET /v1/campaigns/{id}/results` | Lift and visibility results |
+| `GET, POST /v1/workspaces/{id}/products` | List, add or import products |
+| `POST /v1/products/{id}/listings` | Prepare listings for chosen channels |
 | `GET /v1/jobs/{id}` | Job status |
 
 All writes accept `Idempotency-Key`. Long work returns `202` with a job ID. Errors use `{ code, message, details, requestId }`. Webhooks: `job.completed`, `variant.needs_review`, `variant.approved`, `page.published`, `conversion.recorded`.
 
 ### MCP tools
 
-`get_brand`, `extract_brand`, `create_campaign`, `import_signals`, `build_plan`, `estimate_cost`, `generate_pack`, `list_variants`, `get_variant`, `update_variant`, `request_approval`, `dry_run_changes`, `apply_changes`, `export_pack`, `get_results`, `get_job`.
+`get_brand`, `extract_brand`, `create_campaign`, `import_signals`, `build_plan`, `estimate_cost`, `generate_pack`, `list_variants`, `get_variant`, `update_variant`, `request_approval`, `dry_run_changes`, `apply_changes`, `export_pack`, `list_products`, `prepare_listing`, `get_results`, `get_job`.
 
 `apply_changes` only accepts already approved change sets. There is no MCP approval tool, so an agent cannot approve its own work.
 
@@ -521,10 +693,14 @@ All writes accept `Idempotency-Key`. Long work returns `202` with a job ID. Erro
 | NFR-07 | Personal data can be exported and deleted per person. Leads have a set retention period |
 | NFR-08 | Studio UI in English at launch. Content in English, Malay and Simplified Chinese first **[assumption]** |
 | NFR-09 | Every external write is logged with before, after, person and approval ID |
+| NFR-10 | Client data is stored in Malaysia: database, files, logs and backups. AI text may be processed briefly in other countries through Claude on Amazon Bedrock's Malaysia region, where data at rest and logs stay in Malaysia [S23]. Client-facing terms must say so |
+| NFR-11 | Any new outside service must state where it stores and processes client data before it is added |
 
 ## 13. Build plan
 
 The MVP is M0 to M6. It delivers all three inputs and all three outputs using imports and exports. Both service models work from the MVP: managed clients launch first, and self-service clients join by invitation. M12 opens public sign-up and payment.
+
+The prototype was built first and covers every feature with sample data. Milestones now replace simulated parts with real ones. The dashboard and studios (WORK, STU) belong to M3, M5 and M6, the demo rules (DEMO) to every milestone, and the regulated-product rules (REG) to M3.
 
 | Milestone | Build | Depends on | Exit check |
 | --- | --- | --- | --- |
@@ -541,8 +717,9 @@ The MVP is M0 to M6. It delivers all three inputs and all three outputs using im
 | M10 Measurement | MEAS-01 to 08, AEO-10, BRAND-06, learning loop | M3, M4 | Simulated data returns the known lift within its interval |
 | M11 API and MCP | Public tokens, docs, MCP server, webhooks | M6 | An agent completes the M6 flow, except the approval |
 | M12 Self-service launch | ACC-06 to 12, public sign-up, plans and payment, help content | M6 | A new client signs up, pays in test mode, publishes a page on a verified domain, then cancels |
+| M13 Product Studio | PROD-01 to 12: catalogue, listings, files, hosted feeds, Shopify and WooCommerce. Then PROD-13 and 14 as partner access is granted | M3, M5 | One product set is imported, improved, approved and delivered for every channel. A push to a test Shopify shop and a test WooCommerce shop matches its preview |
 
-Start the platform applications during M0, because their timing is outside the team's control: Meta app review, Google Ads developer token, TikTok for Business, TikTok content audit, X Ads API and XHS partner access.
+Start the platform applications during M0, because their timing is outside the team's control: Meta app review, Google Ads developer token, TikTok for Business, TikTok content audit, X Ads API and XHS partner access. For M13, add Shopee, Lazada and TikTok Shop partner access, Google Merchant API registration and a Shopify app for client shops.
 
 ### Task format
 
@@ -599,12 +776,21 @@ out_of_scope: [UI, clustering]
 | Generated content is bland or repetitive | Evidence-led briefs, distinct angles, similarity check |
 | Self-service accounts publish spam or misleading pages | Domain check, indexing gate, content policy, rate limits, suspend switch |
 | Innity staff see or change the wrong client's work | Assignment-only access, client name always visible, logged access |
+| A regulated brand needs far more approval numbers than expected | Show the count in the plan, merge similar units, and check cost and time first (REG-03) |
+| A wrong price or stock level reaches a shop | The shop stays in charge of price and stock, dry run, approval, instant stop |
+| Demo results are mistaken for real ones | Demo label on every screen and export, separate data (INV-12) |
 | Too much to review | Samples first, fix-all, exception-based bulk approval |
 | Model cost grows | Estimate before running, hard limit per workspace, reuse of the pack brief |
 
 ## 15. Decisions needed from the owner
 
 Decided on 27 December 2026: the platform supports both managed service and self-service. Managed clients launch first, with self-service by invitation only. Public sign-up, pricing and payment come after the first version.
+
+Also decided on 27 December 2026:
+
+- Client data is stored in Malaysia. AI text may be processed briefly abroad, using Claude through Amazon's Malaysia region.
+- There is one admin dashboard and four studios: Ads, Landing Page, Social Post and Product.
+- The prototype stays as a demo set, and every change updates both the live and demo versions.
 
 Building can start on the defaults for the rest.
 
@@ -615,11 +801,13 @@ Building can start on the defaults for the rest.
 | 3 | Who posts to XHS, and does Innity have a Juguang account or partner status? | A person posts. Ads by export | M6 |
 | 4 | Which image and video generation providers are approved? | Images through a swappable provider, no video generation | M5 |
 | 5 | Does Innity use an AI-visibility tool already? | CSV import first | M4 |
-| 6 | Where must client data be stored? | One region, to be confirmed with legal | M0 |
+| 6 | Which products need a KKLIU number, and does a shop or marketplace listing count as an advert? A regulatory adviser must confirm | All of a health brand's content is blocked without a number, listings included | Before any health brand publishes |
+| 7 | Which shops and marketplaces do the first clients use? | Shopify and WooCommerce live, all others by file or feed | M13 |
+| 8 | Is 7 days the right longest support-access period? | 7 days | Before launch |
 
 ## 16. Sources
 
-Checked on 26 December 2026. Some pages were read from recently stored copies.
+S1 to S22 were checked on 26 December 2026, and S23 onwards on 27 December 2026. Some pages were read from recently stored copies.
 
 - [S1] [Google Search Central: optimising for generative AI features](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide)
 - [S2] [Guangming: Xiaohongshu notice on AI-hosted accounts, 10 March 2026](https://m.gmw.cn/2026-03/10/content_1304371172.htm)
@@ -643,5 +831,16 @@ Checked on 26 December 2026. Some pages were read from recently stored copies.
 - [S20] [Juguang Marketing API guide](https://www.xiao-ad.com/x/jd/968.html) (third-party and dated, confirm with XHS)
 - [S21] [ITHome: Xiaohongshu AI governance rules, 27 April 2026](https://www.ithome.com/0/944/156.htm)
 - [S22] [Cyberspace Administration of China: AI content labelling measures](https://www.cac.gov.cn/2025-03/14/c_1743654685899683.htm)
+- [S23] [AWS: Claude through global inference in Malaysia and neighbouring regions](https://aws.amazon.com/blogs/machine-learning/global-cross-region-inference-for-latest-anthropic-claude-opus-sonnet-and-haiku-models-on-amazon-bedrock-in-thailand-malaysia-singapore-indonesia-and-taiwan)
+- [S24] [Ministry of Health Malaysia: checking an approved advertisement](https://pharmacy.moh.gov.my/en/faq/how-ensure-advertisement-has-been-approved-mab.html)
+- [S25] [Medicine Advertisements Board: product policies and decisions](https://pharmacy.moh.gov.my/sites/default/files/document-upload/mab-policy-and-decision-product-1_0.pdf)
+- [S26] [Google: Content API for Shopping sunset](https://developers.google.com/shopping-content/guides/sunset?hl=en)
+- [S27] [Shopify: REST Admin API status](https://shopify.dev/docs/api/admin-rest.md)
+- [S28] [Meta: catalogue integration](https://developers.facebook.com/documentation/ads-commerce/commerce-platform/partners/catalog-integration.md)
+- [S29] [Odoo: Shopee connector set-up](https://www.odoo.com/documentation/19.0/applications/sales/sales/shopee_connector/setup.html) (third-party, confirm with Shopee)
+- [S30] [Odoo: Lazada connector set-up](https://www.odoo.com/documentation/master/applications/sales/sales/lazada_connector/setup.html) (third-party, confirm with Lazada)
+- [S31] [Google Merchant Center: product data specification](https://support.google.com/merchants/answer/7052112)
+- [S32] [Shopify: client credentials grant](https://shopify.dev/docs/apps/build/authentication-authorization/client-credentials-grant)
+- [S33] [Meta: catalogue fields](https://developers.facebook.com/docs/commerce-platform/catalog/fields/)
 
 Tinct's own [MCP guide](https://help.tinct.ai/articles/4130233-mcp) and [tool reference](https://api.tinct.ai/public/docs/mcp/tools) informed the API and MCP design.
