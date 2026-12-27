@@ -1,4 +1,4 @@
-import { AccountCommand, AppError, DEFAULT_POLICY, NEEDS_ACCEPT, SettingsCommand, aiAddress, describeChange, staysInMalaysia, RESERVED_SLUGS, permissionsFor, type Access, type AuditRow, type WorkspaceRole, type Policy, type SettingsView, type WorkspaceSummary } from "@ics/schemas";
+import { AI_PROVIDERS, AccountCommand, AppError, DEFAULT_POLICY, NEEDS_ACCEPT, SettingsCommand, aiAddress, describeChange, staysInMalaysia, RESERVED_SLUGS, permissionsFor, type Access, type AuditRow, type WorkspaceRole, type Policy, type SettingsView, type WorkspaceSummary } from "@ics/schemas";
 import { BRANDS, Command, ORGANISATION, PEOPLE, blankState, run, seedWorkspace, type State } from "@ics/prototype";
 import type { StudioApi } from "./api.ts";
 
@@ -14,23 +14,23 @@ interface Ws {
   audit: AuditRow[];
   usage: Record<string, { quantity: number; credits: number }>;
 }
-interface Store { v: number; me: string; ws: Ws[]; n: number; policy: Policy; chosen: Pick<SettingsView, "ai" | "partners" | "log"> }
+interface Store { v: number; me: string; ws: Ws[]; n: number; policy: Policy; chosen: Pick<SettingsView, "ai" | "images" | "imagesOff" | "partners" | "log"> }
 
 const KEY = "ics-prototype-2";
-const VERSION = 5;
+const VERSION = 6;
 const HOUR = 3_600_000;
 
 function fresh(): Store {
   const now = new Date();
   return {
-    v: VERSION, me: PEOPLE[0]!.id, n: 0, policy: DEFAULT_POLICY, chosen: { ai: null, partners: [], log: [] },
+    v: VERSION, me: PEOPLE[0]!.id, n: 0, policy: DEFAULT_POLICY, chosen: { ai: null, images: null, imagesOff: false, partners: [], log: [] },
     ws: BRANDS.map((b) => {
       const managed = b.mode === "managed";
       const approver = managed ? PEOPLE[2]! : PEOPLE[3]!;
       const state = seedWorkspace(b, now, { approver, maker: (managed ? PEOPLE[1]! : PEOPLE[3]!).name });
       const pick = (test: (id: string) => boolean) => PEOPLE.filter((p) => test(p.id));
       return {
-        info: { id: b.id, slug: b.slug, name: b.name, organisationId: ORGANISATION.id, organisation: ORGANISATION.name, website: b.website, serviceMode: b.mode, suspended: false, plan: managed ? "contract" : "growth", monthlyCredits: managed ? 2000 : 600, closingAt: null, writing: "demo" },
+        info: { id: b.id, slug: b.slug, name: b.name, organisationId: ORGANISATION.id, organisation: ORGANISATION.name, website: b.website, serviceMode: b.mode, suspended: false, plan: managed ? "contract" : "growth", monthlyCredits: managed ? 2000 : 600, closingAt: null, writing: "demo", pictures: "demo" },
         state, owners: [PEOPLE[0]!.id],
         members: Object.fromEntries(PEOPLE.filter((p) => p.member?.[b.slug]).map((p) => [p.id, p.member![b.slug]!])),
         assigned: Object.fromEntries(pick((id) => Boolean(PEOPLE.find((p) => p.id === id)!.assigned?.includes(b.slug))).map((p) => [p.id, false])),
@@ -81,7 +81,7 @@ export function createBrowserApi(onChange: () => void): StudioApi {
   };
   const apply = (w: Ws, cmd: Command, actor: { id: string | null; name: string; permissions: Access["permissions"] }) => {
     const used = Object.values(w.usage).reduce((n, u) => n + u.credits, 0);
-    const r = run(w.state, cmd, { workspaceId: w.info.id, slug: w.info.slug, now: new Date(), newId, creditsLeft: w.info.monthlyCredits - used, suspended: w.info.suspended && actor.id !== null, needsVerifiedDomain: w.info.serviceMode === "self_service", actor });
+    const r = run(w.state, cmd, { workspaceId: w.info.id, slug: w.info.slug, now: new Date(), newId, creditsLeft: w.info.monthlyCredits - used, suspended: w.info.suspended && actor.id !== null, needsVerifiedDomain: w.info.serviceMode === "self_service", actor, canWrite: true, canDraw: true });
     w.state = r.state;
     for (const a of r.effects.audit) log(w, a.action, a.detail, actor.id ? undefined : actor.name);
     for (const u of r.effects.usage) {
@@ -90,8 +90,16 @@ export function createBrowserApi(onChange: () => void): StudioApi {
       t.credits += u.credits;
     }
     for (const id of r.effects.runs) advance(w.info.id, id);
+    if (r.effects.pictures.length) setTimeout(() => draw(w.info.id, r.effects.pictures), 900);
     save();
     return r.result;
+  };
+  const system = { id: null, name: "Content Studio", permissions: ["edit"] } satisfies Parameters<typeof apply>[2];
+  const draw = (wsId: string, pictureIds: string[]) => {
+    const w = store.ws.find((x) => x.info.id === wsId);
+    if (!w) return;
+    apply(w, { type: "picture.advance", pictureIds }, system);
+    onChange();
   };
   const busy = new Set<string>();
   const advance = (wsId: string, runId: string) => {
@@ -100,13 +108,16 @@ export function createBrowserApi(onChange: () => void): StudioApi {
     const tick = () => {
       const w = store.ws.find((x) => x.info.id === wsId);
       if (!w?.state.run[runId] || w.state.run[runId].status === "done") return void busy.delete(runId);
-      apply(w, { type: "run.advance", runId }, { id: null, name: "Content Studio", permissions: ["edit"] });
+      const { done } = apply(w, { type: "run.advance", runId }, system) as { done: boolean };
+      // A plan accepted while this one was running has been waiting for it.
+      if (done) for (const c of Object.values(w.state.campaign)) if (c.plan.waiting) apply(w, { type: "plan.resume", campaignId: c.id }, system);
       onChange();
       setTimeout(tick, 500);
     };
     setTimeout(tick, 500);
   };
   for (const w of store.ws) for (const r of Object.values(w.state.run)) if (r.status === "running") advance(w.info.id, r.id);
+  for (const w of store.ws) { const left = Object.values(w.state.picture).filter((p) => p.status === "queued").map((p) => p.id); if (left.length) setTimeout(() => draw(w.info.id, left), 900); }
   const person = (id: string) => { const p = PEOPLE.find((x) => x.id === id)!; return { id: p.id, name: p.name, email: p.email }; };
 
   function account(cmd: AccountCommand): unknown {
@@ -115,7 +126,7 @@ export function createBrowserApi(onChange: () => void): StudioApi {
       if (!admin) throw new AppError("not_found", "That wasn't found.");
       const slug = (cmd.brand.toLowerCase().replace(/[^a-z0-9]/g, "") || "client") + ([...RESERVED_SLUGS, ...store.ws.map((w) => w.info.slug)].includes(cmd.brand.toLowerCase().replace(/[^a-z0-9]/g, "")) ? store.n : "");
       const id = newId("ws");
-      store.ws.push({ info: { id, slug, name: cmd.brand, organisationId: newId("org"), organisation: cmd.organisation, website: cmd.website, serviceMode: cmd.serviceMode, suspended: false, plan: cmd.serviceMode === "managed" ? "contract" : "trial", monthlyCredits: store.policy.clients.monthlyCredits, closingAt: null, writing: "demo" },
+      store.ws.push({ info: { id, slug, name: cmd.brand, organisationId: newId("org"), organisation: cmd.organisation, website: cmd.website, serviceMode: cmd.serviceMode, suspended: false, plan: cmd.serviceMode === "managed" ? "contract" : "trial", monthlyCredits: store.policy.clients.monthlyCredits, closingAt: null, writing: "demo", pictures: "demo" },
         state: blankState({ id, name: cmd.brand, website: cmd.website }, new Date(), store.policy.clients), owners: PEOPLE.filter((p) => p.email === cmd.ownerEmail.toLowerCase()).map((p) => p.id), members: {}, assigned: {}, grants: [], usage: {}, audit: [],
         invites: [{ id: newId("i"), email: cmd.ownerEmail, role: "owner", status: "pending", expiresAt: new Date(Date.now() + store.policy.clients.inviteDays * 24 * HOUR).toISOString() }] });
       share();
@@ -209,7 +220,7 @@ export function createBrowserApi(onChange: () => void): StudioApi {
     },
     async settings() {
       if (me().platformRole !== "platform_admin") throw new AppError("not_found", "That wasn't found.");
-      return structuredClone({ demo: true, canKeepKeys: false, serverAi: null, ...store.chosen, approval: store.policy.approval, clients: store.policy.clients });
+      return structuredClone({ demo: true, canKeepKeys: false, serverAi: null, serverImages: null, ...store.chosen, approval: store.policy.approval, clients: store.policy.clients });
     },
     async changeSettings(input) {
       if (me().platformRole !== "platform_admin") throw new AppError("not_found", "That wasn't found.");
@@ -220,15 +231,21 @@ export function createBrowserApi(onChange: () => void): StudioApi {
       const saved = { at: new Date().toISOString(), by: me().name };
       const others = (c: string) => store.chosen.partners.filter((p) => p.channel !== c);
       switch (cmd.type) {
-        case "ai.models": case "ai.check": throw new AppError("conflict", "The demo never calls an AI service.");
-        case "ai.save": {
+        case "ai.models": case "ai.check": case "image.models": case "image.check": throw new AppError("conflict", "The demo never calls an AI service.");
+        case "ai.save": case "image.save": {
           const { problem, ...address } = aiAddress(cmd);
           if (problem) throw new AppError("invalid", problem);
           if (!staysInMalaysia(cmd) && !cmd.acceptAbroad) throw new AppError("invalid", NEEDS_ACCEPT);
-          store.chosen.ai = { provider: cmd.provider, model: cmd.model, place: cmd.place, region: address.region, baseUrl: cmd.baseUrl && address.baseUrl, keyEnd: "", broken: false, ...saved };
+          const chosen = { provider: cmd.provider, model: cmd.model, place: cmd.place, region: address.region, baseUrl: cmd.baseUrl && address.baseUrl, keyEnd: "", broken: false, ...saved };
+          if (cmd.type === "image.save") { Object.assign(store.chosen, { images: chosen, imagesOff: false }); break; }
+          store.chosen.ai = chosen;
+          // One key is enough when its provider also makes pictures, as on the server.
+          const draws = AI_PROVIDERS[cmd.provider].images?.models[0];
+          if (!store.chosen.imagesOff && (!store.chosen.images || store.chosen.images.auto)) store.chosen.images = draws ? { ...chosen, model: draws, auto: true } : null;
           break;
         }
-        case "ai.remove": store.chosen.ai = null; break;
+        case "ai.remove": store.chosen.ai = null; if (store.chosen.images?.auto) store.chosen.images = null; break;
+        case "image.remove": Object.assign(store.chosen, { images: null, imagesOff: true }); break;
         case "partner.save": store.chosen.partners = [...others(cmd.channel), { channel: cmd.channel, mode: cmd.mode, id: cmd.id, serviceId: cmd.serviceId, keyEnd: "", ...saved }]; break;
         case "partner.remove": store.chosen.partners = others(cmd.channel); break;
         case "approval.save": store.policy = { ...store.policy, approval: cmd.rules }; break;

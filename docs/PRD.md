@@ -1,6 +1,6 @@
 # Innity Content Studio: Product Requirements Document
 
-Version 1.4 · 27 December 2026 · Owner: Peter
+Version 1.5 · 27 December 2026 · Owner: Peter
 
 Innity Content Studio turns what a brand already runs (ad groups, AEO/GEO prompts, briefs) into matched, on-brand landing pages, ads and social posts. It keeps the core idea of Tinct, one page per campaign and a variant for every ad group or account, and adds a variant for every AI-search prompt.
 
@@ -53,7 +53,8 @@ As of 27 December 2026:
 | Website reading and AI writing for real clients | Built and merged. Not yet tried with a live AI model |
 | Admin dashboard, Landing Page Studio, Social Post Studio, Ads Studio | Built and merged |
 | Product Studio, the fourth studio | Built and merged, except the preview before sending (PROD-09), the price change warning (PROD-12) and PROD-14 |
-| Settings: AI provider, approval number rules, partner accounts, defaults | Being built. No AI provider has been tried with a real key yet |
+| Settings: AI provider, approval number rules, partner accounts, defaults | Built and merged. No AI provider has been tried with a real key yet |
+| Writing that starts by itself, and AI pictures for pages, ads and posts | Built, in pull request 9. No picture provider has been tried with a real key yet |
 | Ad and social connections, results, prompt tracking | Simulated for demo clients, refused for real ones |
 | Image upload and export, custom domain checks, invitation emails, public review links | Not built |
 | Hosting | Not hosted yet. To be hosted in Malaysia |
@@ -205,6 +206,7 @@ account / segment        -> locale                               -> export files
 | PLAN-03 | MUST resolve inheritance: keyword → ad → ad group → campaign → base page | Table-driven tests cover every level |
 | PLAN-04 | MUST merge units with the same intent and promise, and say why | Two near-identical ad groups share one page and keep separate tracking |
 | PLAN-05 | MUST generate five samples first when a plan has more than five units | The remainder waits for a person's go-ahead |
+| PLAN-06 | MUST start writing by itself once a plan is accepted, and make a picture for each page, ad and post that shows one. Each brand can turn either off | A plan with no AI service or credits says what it waits for, and starts when that arrives. Nothing is approved or published by itself |
 
 ### 5.4 Landing pages (PAGE)
 
@@ -315,7 +317,7 @@ The four studios are one group in the menu, always in the order below. They shar
 | STU-04 | MUST let people copy an ad or post as a new version to test another idea | The copy needs its own approval |
 | STU-05 | MUST send an item back to review after any edit (INV-1) | An edited item cannot publish on its old approval |
 | STU-06 | MUST send every page that shows a section back to review when that section changes on the original page | The approval covers inherited sections too |
-| STU-07 | MUST support image upload, with rights confirmed, and export of finished images at each platform's size | Not built yet. Pictures are stand-ins until then |
+| STU-07 | MUST support image upload, with rights confirmed, and export of finished images at each platform's size | Not built yet. AI makes pictures for pages, ads and posts, and drawings stand in where no picture service is set up |
 | STU-08 | MUST show the four studios together in the menu: Landing Page, Social Post, Ads, Product | The order is the same in the live and demo versions |
 
 The first three studios edit the outputs specified in sections 5.4 (pages), 5.6 (posts) and 5.5 (ads). The fourth is specified here.
@@ -411,7 +413,8 @@ Platform settings are for Innity platform admins and apply to every client. Clie
 
 | Platform setting | What it controls |
 | --- | --- |
-| AI provider | Which AI service reads websites and writes content, with its key and model |
+| AI provider | Which AI service reads websites and writes content, with its key and model. Once it is saved, new websites are read and accepted plans are written without another click |
+| Picture provider | Which service makes pictures for landing pages, ads and social posts. The same key is used when that provider can draw |
 | Approval number rules | Which product kinds and content types are covered (section 5.12) |
 | Partner accounts | Innity's developer account details for Shopee, Lazada and TikTok Shop |
 | Defaults for new clients | Credits, time zone, weekly limits on indexed pages and XHS notes, evidence age, result thresholds, internal check |
@@ -842,7 +845,7 @@ Building can start on the defaults for the rest.
 | 1 | What are the self-service plans, prices, currency and payment provider? Is there a free tier? | Credit-based plans with a limited free trial, prices open | M12 |
 | 2 | Which markets and languages come first? | Malaysia. English, Malay and Simplified Chinese | M1 |
 | 3 | Who posts to XHS, and does Innity have a Juguang account or partner status? | A person posts. Ads by export | M6 |
-| 4 | Which image and video generation providers are approved? | Images through a swappable provider, no video generation | M5 |
+| 4 | Which image and video generation providers are approved? | A platform admin chooses the picture provider under Settings. No picture provider offered there keeps requests in Malaysia. No video generation | M5 |
 | 5 | Does Innity use an AI-visibility tool already? | CSV import first | M4 |
 | 6 | Which products need a KKLIU number, and does a shop or marketplace listing count as an advert? A regulatory adviser must confirm | Off for every client. Where it is turned on, health product kinds and all content types are covered, listings included | Before the first client that needs KKLIU publishes |
 | 7 | Which shops and marketplaces do the first clients use? | Shopify and WooCommerce live, all others by file or feed | M13 |

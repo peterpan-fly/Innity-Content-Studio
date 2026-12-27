@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AI_PROVIDERS, AI_PROVIDER_IDS, placeOf, type AiProviderId } from "./ai-providers.ts";
+import { AI_PROVIDERS, AI_PROVIDER_IDS, IMAGE_PROVIDER_IDS, placeOf, type AiProviderId } from "./ai-providers.ts";
 
 // ---- Advertising approval
 
@@ -80,11 +80,18 @@ const AiTarget = {
   /** Left out to keep the saved key. */
   key: key.optional(),
 };
+const AiChoice = { ...AiTarget, model: z.string().trim().min(2, "Enter the model's name.").max(200).regex(/^\S+$/, "A model name has no spaces."), acceptAbroad: z.boolean() };
+const ImageTarget = { ...AiTarget, provider: z.enum(AI_PROVIDER_IDS).refine((p) => IMAGE_PROVIDER_IDS.includes(p), "This provider can't make pictures. Choose another one.") };
 export const SettingsCommand = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ai.models"), ...AiTarget }),
-  z.object({ type: z.literal("ai.save"), ...AiTarget, model: z.string().trim().min(2, "Enter the model's name.").max(200).regex(/^\S+$/, "A model name has no spaces."), acceptAbroad: z.boolean() }),
+  z.object({ type: z.literal("ai.save"), ...AiChoice }),
   z.object({ type: z.literal("ai.check") }),
   z.object({ type: z.literal("ai.remove") }),
+  /** The service that makes pictures. It can be another provider, because many text services can't draw. */
+  z.object({ type: z.literal("image.models"), ...ImageTarget }),
+  z.object({ type: z.literal("image.save"), ...AiChoice, ...ImageTarget }),
+  z.object({ type: z.literal("image.check") }),
+  z.object({ type: z.literal("image.remove") }),
   z.object({ type: z.literal("approval.save"), rules: ApprovalRules }),
   z.object({ type: z.literal("clients.save"), defaults: ClientDefaults }),
   z.object({
@@ -118,6 +125,8 @@ export const NEEDS_ACCEPT = "This choice keeps client text outside Malaysia. Tic
 
 export interface Saved { at: string; by: string }
 export interface AiSaved extends AiTarget { provider: AiProviderId; model: string; keyEnd: string }
+/** `auto` means it was switched on with the key of the AI service, and nobody chose it by hand. */
+export interface ImageSaved extends AiSaved { auto?: boolean }
 export interface PartnerSaved { channel: PartnerChannel; mode: "live" | "test"; id: string; serviceId?: string; keyEnd: string }
 export interface SettingsView {
   /** The clickable prototype takes no keys. */
@@ -126,6 +135,10 @@ export interface SettingsView {
   canKeepKeys: boolean;
   /** `broken` means the key can't be read any more, because the server's secret changed. */
   ai: (AiSaved & Saved & { broken: boolean }) | null;
+  images: (ImageSaved & Saved & { broken: boolean }) | null;
+  /** Somebody turned pictures off, so a new AI key doesn't turn them on again. */
+  imagesOff: boolean;
+  serverImages: { provider: string; model: string } | null;
   /** Set in the server's own settings, and used only while nothing is saved here. */
   serverAi: { provider: string; model: string } | null;
   partners: (PartnerSaved & Saved)[];
@@ -139,6 +152,8 @@ export function describeChange(c: SettingsCommand): string {
   switch (c.type) {
     case "ai.save": return `AI service set to ${AI_PROVIDERS[c.provider].name}, ${c.model}${staysInMalaysia(c) ? "" : ", accepting that text is kept outside Malaysia"}`;
     case "ai.remove": return "AI service removed";
+    case "image.save": return `Picture service set to ${AI_PROVIDERS[c.provider].name}, ${c.model}, accepting that requests are kept outside Malaysia`;
+    case "image.remove": return "Pictures turned off";
     case "approval.save": {
       const words = [c.rules.products.map((o) => PRODUCT_KINDS[o]), c.rules.content.map((o) => CONTENT_KINDS[o])].map((l) => l.join(", ").toLowerCase() || "nothing");
       return `KKLIU numbers needed for ${words[0]}, in ${words[1]}${c.rules.confirmedBy && `, confirmed by ${c.rules.confirmedBy}`}`;

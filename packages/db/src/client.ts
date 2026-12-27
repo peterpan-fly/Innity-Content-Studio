@@ -16,8 +16,12 @@ export interface AppDb {
 export interface WorkerDb {
   claimJob(leaseSeconds: number): Promise<typeof schema.job.$inferSelect | null>;
   inWorkspace<T>(workspaceId: string, fn: (tx: Tx) => Promise<T>): Promise<T>;
+  /** Workspaces where something can start by itself: a website nobody has read, or an accepted plan that waits. */
+  waiting(): Promise<WaitingWorkspace[]>;
   close(): Promise<void>;
 }
+
+export interface WaitingWorkspace { id: string; slug: string; name: string; website: string; demo: boolean; monthlyCredits: number }
 
 /** Limits every later query in the transaction to one workspace. The policies still check access. */
 export const enterWorkspace = (tx: Tx, workspaceId: string) =>
@@ -83,6 +87,11 @@ export function createWorkerDb(url: string): WorkerDb {
         await enterWorkspace(tx, workspaceId);
         return fn(tx);
       });
+    },
+    async waiting() {
+      await check();
+      const { rows } = await db.execute<{ id: string; slug: string; name: string; website: string; demo: boolean; monthly_credits: number }>(sql`select * from app.waiting_workspaces()`);
+      return rows.map(({ monthly_credits, ...r }) => ({ ...r, monthlyCredits: monthly_credits }));
     },
     close: () => pool.end(),
   };

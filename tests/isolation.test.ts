@@ -25,6 +25,7 @@ describe("NFR-04 tenant isolation", () => {
       await owner.pool.query("insert into invitation (workspace_id, email, role, invited_by) values ($1,'x@client.example','approver',$2)", [ws, farah]);
       await owner.pool.query("insert into access_grant (workspace_id, staff_user_id, level, reason, granted_by, revoked_at) values ($1,$2,'view','test',$3, now())", [ws, jason, farah]);
       await owner.pool.query("insert into store_key (workspace_id, channel, sealed) values ($1,'shopify','x')", [ws]);
+      await owner.pool.query("insert into picture (workspace_id, id, mime, bytes) values ($1,'g1','image/png','x')", [ws]);
       await owner.pool.query("insert into staff_assignment (workspace_id, user_id) values ($1,$2) on conflict do nothing", [ws, aina]);
     }
   });
@@ -70,6 +71,19 @@ describe("NFR-04 tenant isolation", () => {
       await enterWorkspace(tx, B);
       expect((await tx.execute(sql`update workspace_record set data = '{}' where workspace_id = ${B}`)).rowCount).toBe(0);
     });
+  });
+
+  test("a picture opens only for its own workspace, and for visitors only on a live page that shows it", async () => {
+    await expect(core.picture(kumar, B, "g1")).rejects.toMatchObject({ code: "not_found" });
+    await expect(core.picture(kumar, A, "nothing")).rejects.toMatchObject({ code: "not_found" });
+    expect((await core.picture(kumar, A, "g1")).mime).toBe("image/png");
+    const slug = Object.values((await core.workspace(kumar, A)).state.published).find((p) => !p.fallback)!.id;
+    expect(await core.publicPicture("iroro", slug, "g1")).toBeNull();
+    await owner.pool.query("update workspace_record set data = jsonb_set(data, '{blocks,0,data,image}', '{\"id\":\"g1\",\"alt\":\"\"}') where workspace_id = $1 and kind = 'published' and id = $2", [A, slug]);
+    expect((await core.publicPicture("iroro", slug, "g1"))?.mime).toBe("image/png");
+    expect(await core.publicPicture("flavettes", slug, "g1")).toBeNull();
+    await expect(app.asUser(kumar, async (tx) => { await enterWorkspace(tx, A); await tx.execute(sql`insert into picture (workspace_id, id, mime, bytes) values (${A}, 'g2', 'image/png', 'x')`); })).rejects.toThrow();
+    await owner.pool.query("update workspace_record set data = data #- '{blocks,0,data,image}' where workspace_id = $1 and kind = 'published' and id = $2", [A, slug]);
   });
 
   test("the worker sees only the workspace of its job", async () => {

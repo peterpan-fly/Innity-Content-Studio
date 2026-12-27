@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { createAppDb, createOwnerDb, createWorkerDb } from "@ics/db";
-import { ModelError, aiStatus, createModel, dataField, type Model } from "@ics/ai";
-import { createCore, createJobHandlers } from "@ics/core";
+import { ModelError, aiStatus, createImageModel, createModel, dataField, imageStatus, type ImageModel, type Model } from "@ics/ai";
+import { createAutopilot, createCore, createJobHandlers } from "@ics/core";
 import { createWorker } from "@ics/jobs";
-import { PEOPLE, isBlocked, workspaceIdOf, type State } from "@ics/prototype";
+import { PEOPLE, imageOf, isBlocked, workspaceIdOf, type State } from "@ics/prototype";
 import { urls } from "./database.ts";
 import { startFixtureSite } from "./fixture-site.ts";
 
@@ -11,17 +11,18 @@ const owner = createOwnerDb(urls.owner);
 const app = createAppDb(urls.app);
 const workerDb = createWorkerDb(urls.worker);
 const recorded = createModel({ provider: "recorded", model: "recorded" });
+const drawn = createImageModel({ provider: "recorded", model: "recorded" });
 const admin = PEOPLE.find((p) => p.platformRole === "platform_admin")!.id;
 const aina = PEOPLE.find((p) => p.platformRole === "operator")!.id;
 let site: Awaited<ReturnType<typeof startFixtureSite>>;
 let ws: string;
 
-const coreWith = (model: Model | null) => createCore({ db: app, inviteSecret: "x", baseUrl: "", model });
+const coreWith = (model: Model | null, images: ImageModel | null = null) => createCore({ db: app, inviteSecret: "x", baseUrl: "", model, images });
 const core = coreWith(recorded);
 const go = (cmd: object, c = core) => c.command(aina, ws, cmd) as Promise<{ result: never }>;
 const state = async (): Promise<State> => (await core.workspace(aina, ws)).state;
-const work = async (model: Model | null = recorded) => {
-  const w = createWorker(workerDb, createJobHandlers({ model, crawl: { allowPrivate: [site.host] } }));
+const work = async (model: Model | null = recorded, images: ImageModel | null = null) => {
+  const w = createWorker(workerDb, createJobHandlers({ model, images, crawl: { allowPrivate: [site.host] } }));
   while (await w.runOnce());
 };
 
@@ -81,7 +82,6 @@ describe("a real client", () => {
     const channels = ["landing_page", "google_ads", "meta_ads", "tiktok_ads", "x_ads", "chatgpt_ads", "xhs_ads", "instagram", "facebook", "tiktok", "x", "linkedin", "threads", "xhs"];
     await go({ type: "plan.build", campaignId, channels });
     await go({ type: "plan.accept", campaignId });
-    await go({ type: "plan.generate", campaignId, scope: "samples" });
     await work();
     const s = await state();
     const run = Object.values(s.run)[0]!;
@@ -114,11 +114,83 @@ describe("a real client", () => {
     await go({ type: "signals.import", campaignId, source: "ads", platform: "meta", text: "Campaign,Ad group,Headline\nOffice,Weekend brewing,A slower cup" });
     await go({ type: "plan.build", campaignId, channels: ["landing_page", "facebook", "x"] });
     await go({ type: "plan.accept", campaignId });
-    await go({ type: "plan.generate", campaignId, scope: "rest" });
     await work({ ask: (r) => ((r.input as { channel?: string }).channel === "facebook" ? Promise.reject(new ModelError("refused", "The AI declined.")) : recorded.ask(r)) });
     const run = Object.values((await state()).run).sort((a, b) => a.startedAt.localeCompare(b.startedAt)).at(-1)!;
     expect(run.items.map((i) => [i.channel, i.status, i.error]).sort()).toEqual([["facebook", "failed", "The AI declined."], ["landing_page", "done", undefined], ["x", "done", undefined]]);
     expect(run.status).toBe("done");
+  });
+
+  test("a picture is drawn by itself for each new output, needs a review, and never replaces a decision", async () => {
+    const withImages = coreWith(recorded, drawn);
+    expect((await withImages.workspace(aina, ws)).summary).toMatchObject({ writing: "real", pictures: "real" });
+    const old = new Set(Object.keys((await state()).variant));
+    await go({ type: "signals.import", campaignId, source: "ads", platform: "meta", text: "Campaign,Ad group,Headline\nOffice,Rainy afternoons,Something warm" }, withImages);
+    await go({ type: "plan.build", campaignId, channels: ["landing_page", "meta_ads", "google_ads", "xhs"] }, withImages);
+    await go({ type: "plan.accept", campaignId }, withImages);
+    let asks: string[] = [];
+    const failing = { draw: async (a) => { asks.push(a.shape); if (asks.length === 2) throw new ModelError("refused", "The service declined."); return drawn.draw(a); } } satisfies ImageModel;
+    await work(recorded, failing);
+    const s = await state();
+    const made = Object.values(s.variant).filter((v) => !old.has(v.id));
+    const has = made.filter((v) => imageOf(s, v));
+    // One page, and three Meta ads and one note for each of two signals, have room for a picture. Google's text ads don't.
+    expect(asks).toHaveLength(9);
+    expect(asks).toContain("portrait");
+    expect(has).toHaveLength(8);
+    expect(Object.values(s.picture).filter((p) => p.status === "failed")).toMatchObject([{ error: "The service declined." }]);
+    // The words are still the writer's, and nothing is approved.
+    for (const v of has) expect(v).toMatchObject({ status: "needs_review", version: 2, madeBy: { model: "recorded" } });
+    const page = made.find((v) => v.channel === "landing_page")!;
+    const shown = has[0]!;
+    expect((await core.picture(aina, ws, imageOf(s, shown)!.id)).bytes.subarray(1, 4).toString()).toBe("PNG");
+    expect((await owner.pool.query("select sum(credits)::int as n from usage_event where workspace_id = $1 and kind = 'picture'", [ws])).rows[0].n).toBe(16);
+
+    // Asked for by hand, on every kind of output, and refused without a service.
+    await expect(go({ type: "picture.make", variantIds: [page.id] })).rejects.toThrow(/No picture service/);
+    await go({ type: "picture.make", variantIds: [page.id] }, withImages);
+    await expect(go({ type: "picture.make", variantIds: [page.id] }, withImages)).rejects.toThrow(/already being made/);
+    asks = ["", ""];
+    await work(recorded, failing);
+    const after = await state();
+    expect(imageOf(after, after.variant[page.id]!)!.id).not.toBe(imageOf(s, page)?.id);
+  });
+
+  test("work that waited for a key starts by itself, and a client can turn that off", async () => {
+    const sweep = createAutopilot(workerDb, { model: recorded, images: drawn, crawl: { allowPrivate: [site.host] } });
+    const noKey = createAutopilot(workerDb, { model: null });
+    const made = (await core.account(admin, { type: "client.create", organisation: "Waiting test", brand: "Waiting Kopi", website: site.url, serviceMode: "managed", ownerEmail: "w@kopi.example" })) as { workspaceId: string };
+    const id = made.workspaceId;
+    await core.account(admin, { type: "staff.assign", workspaceId: id, userId: aina });
+    const off = coreWith(null);
+    const say = (cmd: object, c = off) => c.command(aina, id, cmd) as Promise<{ result: never }>;
+    const now = async () => (await core.workspace(aina, id)).state;
+    const c = ((await say({ type: "campaign.create", name: "Later", goal: "Orders", input: "Ad export", offer: "Order now" })) as { result: { campaignId: string } }).result.campaignId;
+    await say({ type: "signals.import", campaignId: c, source: "ads", platform: "meta", text: "Ad group,Headline\nMorning,Coffee first" });
+    await say({ type: "plan.build", campaignId: c, channels: ["landing_page", "facebook"] });
+    await say({ type: "plan.accept", campaignId: c });
+    expect((await now()).campaign[c]!.plan.waiting).toMatch(/No AI service/);
+    expect(await noKey()).toBe(0);
+    // The key arrives. The website is read first, because the writers need facts, and then the plan runs.
+    expect(await sweep()).toBe(1);
+    expect((await now()).campaign[c]!.plan.waiting).toMatch(/Read the website/);
+    await work(recorded, drawn);
+    expect(await sweep()).toBe(1);
+    await work(recorded, drawn);
+    const s = await now();
+    expect(s.campaign[c]!.plan.waiting).toBeUndefined();
+    const outputs = Object.values(s.variant);
+    expect(outputs).toHaveLength(2);
+    for (const v of outputs) { expect(v.status).toBe("needs_review"); expect(imageOf(s, v)).toBeTruthy(); }
+    expect(Object.keys(s.approval)).toEqual([]);
+    // Nothing is left to start, so it isn't started twice.
+    expect(await sweep()).toBe(0);
+
+    await owner.pool.query("insert into workspace_record (workspace_id, kind, id, data) values ($1, 'workflow', 'workflow', '{\"id\":\"workflow\",\"internalCheck\":false,\"ownerId\":null,\"dueDays\":null,\"auto\":false}')", [id]);
+    await say({ type: "signals.import", campaignId: c, source: "ads", platform: "meta", text: "Ad group,Headline\nEvening,Decaf" }, core);
+    await say({ type: "plan.build", campaignId: c, channels: ["facebook"] }, core);
+    expect((await say({ type: "plan.accept", campaignId: c }, core)).result).toBeNull();
+    expect(await sweep()).toBe(0);
+    await owner.pool.query("delete from workspace where id = $1", [id]);
   });
 
   test("a website that can't be read says why, and the profile is untouched", async () => {
@@ -157,6 +229,10 @@ describe("AI settings and safety", () => {
     expect(aiStatus({ AI_PROVIDER: "bedrock", AWS_REGION: "ap-southeast-5" }).ready).toBe(false);
     expect(aiStatus({ AI_PROVIDER: "bedrock", AWS_REGION: "ap-southeast-5", AI_MODEL: "global.x" })).toEqual({ ready: true, config: { provider: "bedrock", region: "ap-southeast-5", model: "global.x" } });
     expect(aiStatus({ AI_PROVIDER: "recorded" }).ready).toBe(false);
+    expect(imageStatus({}).ready).toBe(false);
+    expect(imageStatus({ IMAGE_PROVIDER: "recorded" }).ready).toBe(false);
+    expect(imageStatus({ IMAGE_PROVIDER: "anthropic", IMAGE_API_KEY: "x" }).ready).toBe(false);
+    expect(imageStatus({ IMAGE_PROVIDER: "openai", IMAGE_API_KEY: "x" })).toMatchObject({ ready: true, config: { baseUrl: "https://api.openai.com/v1" } });
     expect(aiStatus({ AI_PROVIDER: "anthropic" })).toMatchObject({ config: { model: "claude-opus-5-6" } });
   });
   test("AGENT-05: untrusted words can't close their own tag", () => {

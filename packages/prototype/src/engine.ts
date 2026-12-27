@@ -1,9 +1,10 @@
-import { AppError, PRODUCT_KINDS, VariantContent, contentHash, themeFrom, type Channel, type Permission } from "@ics/schemas";
+import { AppError, PRODUCT_KINDS, isAppError, VariantContent, contentHash, themeFrom, type Channel, type Permission } from "@ics/schemas";
 import { checkNumber, needsNumber } from "./approval.ts";
 import { CHANNEL_NAME, allText, asSeen, creditCost, findClaims, findIssues, isAd, isBlocked, mergeBlocks, similarity } from "./checks.ts";
 import type { Command } from "./commands.ts";
 import { compose, matchProduct } from "./compose.ts";
 import { decidePrompts, importAccounts, importAds, importBrief, importPrompts } from "./import.ts";
+import { askForPictures, describePicture, drawsByItself, finishPicture, outputCost, queueRunPictures, removePicture } from "./pictures.ts";
 import { PRODUCT_NEEDS, isProductCommand, runProduct } from "./products.ts";
 import { isChecked, runWork, startTasks, workflowOf } from "./work.ts";
 import type { BlockData, Campaign, Context, Effects, Kind, Records, State } from "./types.ts";
@@ -13,7 +14,7 @@ type V = Records["variant"];
 type Status = V["status"];
 
 export const KINDS: Kind[] = [
-  "brand", "crawl", "evidence", "note", "suggestion", "campaign", "base_page", "unit", "variant", "approval", "published", "run",
+  "brand", "crawl", "evidence", "note", "suggestion", "campaign", "base_page", "unit", "variant", "approval", "published", "run", "picture",
   "item", "listing", "shop", "feed", "sync",
   "post_slot", "connection", "changeset", "export", "result", "visibility", "domain", "review_link", "token", "webhook", "settings", "task", "workflow", "policy",
 ];
@@ -69,9 +70,9 @@ export const livePage = (state: State, packId: string) => {
 };
 export const pageUrl = (slug: string, page: string) => `https://${slug}.pages.innitystudio.example/${page}`;
 
-export function planCost(state: State, campaign: Campaign) {
+export function planCost(state: State, campaign: Campaign, canDraw = false) {
   const items = campaign.plan.units.flatMap((id) => channelsFor(state.unit[id], campaign.channels));
-  return { units: campaign.plan.units.length, outputs: items.length, credits: items.reduce((n, c) => n + creditCost(c) * slotsFor(c), 0) };
+  return { units: campaign.plan.units.length, outputs: items.length, credits: outputCost(items, drawsByItself(state, canDraw)) };
 }
 export const CRAWL_CREDITS = 4;
 /** A crawl that has run for 20 minutes has died, so it no longer blocks a new one. */
@@ -186,13 +187,13 @@ export const permissionFor = (type: Command["type"]): Permission => NEEDS[type] 
  */
 export function run(before: State, cmd: Command, ctx: Context): { state: State; effects: Effects; result?: unknown } {
   // Background steps run as the system, never as a person.
-  if (cmd.type === "run.advance" && ctx.actor.id !== null) throw new AppError("forbidden", "Only the background worker does this.");
+  if ((cmd.type === "run.advance" || cmd.type === "plan.resume" || cmd.type === "picture.advance") && ctx.actor.id !== null) throw new AppError("forbidden", "Only the background worker does this.");
   const need = permissionFor(cmd.type);
   if (!ctx.actor.permissions.includes(need))
     throw new AppError("forbidden", need === "approve" ? "Your role can't approve content here." : need === "admin" ? "Only a workspace admin can do this." : "Your role can't do this here.");
   if (ctx.suspended && cmd.type !== "variant.comment") throw new AppError("forbidden", "This workspace is suspended. Live pages keep serving, and nothing new can be made.");
   const state = structuredClone(before);
-  const effects: Effects = { audit: [], usage: [], runs: [], crawls: [], syncs: [] };
+  const effects: Effects = { audit: [], usage: [], runs: [], pictures: [], crawls: [], syncs: [] };
   const log = (action: string, detail: string) => effects.audit.push({ action, detail });
   const at = ctx.now.toISOString();
   const nameOf = (v: V) => `${CHANNEL_NAME[v.channel]} for ${state.unit[v.signalUnitId]?.name ?? "a removed signal"}`;
@@ -357,30 +358,41 @@ export function run(before: State, cmd: Command, ctx: Context): { state: State; 
       if (!c.plan.units.length) throw new AppError("conflict", "Choose at least one signal first.");
       c.plan.accepted = true;
       startTasks(state, c.plan.units, ctx.now);
+      delete c.plan.waiting;
       log("plan.accepted", `${c.name}: ${planCost(state, c).outputs} outputs`);
+      if (workflowOf(state).auto !== false && ctx.canWrite !== undefined) result = startByItself(state, c, ctx, effects, log);
       break;
     }
-    case "plan.generate": {
+    case "plan.resume": {
       const c = get(state.campaign, cmd.campaignId, "campaign");
-      if (!c.plan.accepted) throw new AppError("conflict", "Accept the plan before generating.");
-      if (Object.values(state.run).some((r) => r.campaignId === c.id && r.status === "running")) throw new AppError("conflict", "This campaign is already generating.");
-      if (ctx.live && !state.brand.brand!.crawledAt && !Object.keys(state.evidence).length) throw new AppError("conflict", "Read the website or add some evidence first, so the writers have real facts to work from.");
-      const has = (u: string, ch: Channel) => Object.values(state.variant).some((v) => v.signalUnitId === u && v.channel === ch && v.status !== "archived");
-      const waiting = c.plan.units.filter((u) => channelsFor(state.unit[u], c.channels).some((ch) => !has(u, ch)));
-      if (cmd.scope === "rest" && !c.plan.sampled && c.plan.units.length > 5) throw new AppError("conflict", "Review the five samples first.");
-      const units = cmd.scope === "samples" ? waiting.slice(0, 5) : waiting;
-      const items = units.flatMap((unitId) => channelsFor(state.unit[unitId], c.channels).filter((ch) => !has(unitId, ch)).map((channel) => ({ unitId, channel, status: "queued" as const })));
-      const cost = items.reduce((n, i) => n + creditCost(i.channel) * slotsFor(i.channel), 0);
-      if (!items.length) throw new AppError("conflict", "Everything in this plan has already been generated.");
-      if (cost > ctx.creditsLeft) throw new AppError("limit", `This needs ${cost} credits and ${Math.max(0, ctx.creditsLeft)} are left this month.`);
-      const id = ctx.newId("r");
-      state.run[id] = { id, campaignId: c.id, scope: cmd.scope, status: "running", items, startedAt: at };
-      c.plan.sampled = true;
-      effects.runs.push(id);
-      result = { runId: id };
-      log("generation.started", `${c.name}: ${items.length} outputs, ${cost} credits`);
+      if (c.plan.accepted && c.plan.waiting && workflowOf(state).auto !== false) result = startByItself(state, c, ctx, effects, log);
       break;
     }
+    case "plan.generate":
+      result = generate(state, get(state.campaign, cmd.campaignId, "campaign"), cmd.scope, ctx, effects, log);
+      break;
+    case "picture.make":
+      effects.pictures.push(...askForPictures(state, ctx, cmd.variantIds));
+      result = { pictures: effects.pictures.length };
+      log("picture.asked", `${effects.pictures.length} ${effects.pictures.length === 1 ? "picture" : "pictures"}`);
+      break;
+    case "picture.remove": {
+      const v = get(state.variant, cmd.variantId, "variant");
+      removePicture(state, ctx, v);
+      log("variant.edited", `${nameOf(v)}, picture removed`);
+      break;
+    }
+    case "picture.describe": {
+      const v = get(state.variant, cmd.variantId, "variant");
+      describePicture(state, ctx, v, cmd.alt);
+      log("variant.edited", `${nameOf(v)}, picture description`);
+      break;
+    }
+    case "picture.advance":
+      // Only demo clients get here. Their pictures are drawn on the screen from the brand's colours.
+      notForReal(ctx);
+      for (const id of cmd.pictureIds) finishPicture(state, ctx, id, { made: { prompt: "demo", model: "demo", ms: 0 } }, effects);
+      break;
     case "run.advance": {
       const r = get(state.run, cmd.runId, "generation run");
       const campaign = get(state.campaign, r.campaignId, "campaign");
@@ -396,7 +408,10 @@ export function run(before: State, cmd: Command, ctx: Context): { state: State; 
         }
       }
       const finished = finishRun(r, campaign);
-      if (finished) effects.audit.push(finished);
+      if (finished) {
+        effects.audit.push(finished);
+        effects.pictures.push(...queueRunPictures(state, ctx, r));
+      }
       result = { done: r.status === "done" };
       break;
     }
@@ -443,7 +458,7 @@ export function run(before: State, cmd: Command, ctx: Context): { state: State; 
       const swap = (value: unknown): unknown =>
         typeof value === "string" ? value.split(cmd.find).join(cmd.replace)
           : Array.isArray(value) ? value.map(swap)
-          : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([k, x]) => [k, ["slug", "basePageId", "type", "format", "destination", "purpose", "indexing", "background", "layout"].includes(k) ? x : swap(x)])) : value;
+          : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([k, x]) => [k, ["slug", "basePageId", "type", "format", "destination", "purpose", "indexing", "background", "layout", "image"].includes(k) ? x : swap(x)])) : value;
       for (const id of cmd.variantIds) {
         const v = get(state.variant, id, "variant");
         editContent(state, ctx, v, (c) => swap(c) as VariantContent);
@@ -727,6 +742,42 @@ export function run(before: State, cmd: Command, ctx: Context): { state: State; 
   }
   return { state, effects, result };
 }
+
+type Log = (action: string, detail: string) => void;
+/** Writes what an accepted plan still needs: five samples first when it is a large one (PLAN-05). */
+function generate(state: State, c: Campaign, scope: "samples" | "rest", ctx: Context, effects: Effects, log: Log) {
+  if (!c.plan.accepted) throw new AppError("conflict", "Accept the plan before generating.");
+  if (Object.values(state.run).some((r) => r.campaignId === c.id && r.status === "running")) throw new AppError("conflict", "This campaign is already generating.");
+  if (ctx.live && !state.brand.brand!.crawledAt && !Object.keys(state.evidence).length) throw new AppError("conflict", "Read the website or add some evidence first, so the writers have real facts to work from.");
+  const has = (u: string, ch: Channel) => Object.values(state.variant).some((v) => v.signalUnitId === u && v.channel === ch && v.status !== "archived");
+  const waiting = c.plan.units.filter((u) => channelsFor(state.unit[u], c.channels).some((ch) => !has(u, ch)));
+  if (scope === "rest" && !c.plan.sampled && c.plan.units.length > 5) throw new AppError("conflict", "Review the five samples first.");
+  const units = scope === "samples" ? waiting.slice(0, 5) : waiting;
+  const items = units.flatMap((unitId) => channelsFor(state.unit[unitId], c.channels).filter((ch) => !has(unitId, ch)).map((channel) => ({ unitId, channel, status: "queued" as const })));
+  const cost = outputCost(items.map((i) => i.channel), drawsByItself(state, ctx.canDraw));
+  if (!items.length) throw new AppError("conflict", ALL_MADE);
+  if (cost > ctx.creditsLeft) throw new AppError("limit", `This needs ${cost} credits and ${Math.max(0, ctx.creditsLeft)} are left this month.`);
+  const id = ctx.newId("r");
+  state.run[id] = { id, campaignId: c.id, scope, status: "running", items, startedAt: ctx.now.toISOString() };
+  c.plan.sampled = true;
+  delete c.plan.waiting;
+  effects.runs.push(id);
+  log("generation.started", `${c.name}: ${items.length} outputs, ${cost} credits`);
+  return { runId: id };
+}
+/** An accepted plan starts writing without a second click. When it can't start, it says why and waits. */
+function startByItself(state: State, c: Campaign, ctx: Context, effects: Effects, log: Log) {
+  try {
+    if (!ctx.canWrite) throw new AppError("conflict", "No AI service is set up yet.");
+    return generate(state, c, c.plan.units.length > 5 && !c.plan.sampled ? "samples" : "rest", ctx, effects, log);
+  } catch (e) {
+    if (!isAppError(e)) throw e;
+    // Nothing left to write isn't something to wait for.
+    if (e.message !== ALL_MADE) c.plan.waiting = e.message;
+    return { waiting: c.plan.waiting ?? null };
+  }
+}
+const ALL_MADE = "Everything in this plan has already been generated.";
 
 /** Indexing is part of the content, so changing it needs a fresh approval (AEO-03). */
 function syncIndexing(state: State, ctx: Context, unit: Unit) {

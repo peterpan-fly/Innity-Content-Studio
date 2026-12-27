@@ -3,6 +3,7 @@ import {
   bigint,
   boolean,
   check,
+  customType,
   index,
   integer,
   jsonb,
@@ -322,6 +323,20 @@ export const workspaceRecord = pgTable(
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.workspaceId, t.kind, t.id] })],
+);
+
+const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
+/** The pictures made for a client's content. The records of kind "picture" say what each one is for. */
+export const picture = pgTable(
+  "picture",
+  {
+    workspaceId: workspaceId(),
+    id: text("id").notNull(),
+    mime: text("mime").notNull(),
+    bytes: bytea("bytes").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.id] }), check("picture_mime", sql`${t.mime} in ('image/png', 'image/jpeg', 'image/webp')`)],
 );
 
 /** Keys for a client's own store, encrypted. The app can write them but never read them back; only the worker can. */

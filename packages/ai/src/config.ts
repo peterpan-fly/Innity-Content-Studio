@@ -1,4 +1,4 @@
-import { AI_PROVIDERS, AI_PROVIDER_IDS, aiAddress, type AiProviderId } from "@ics/schemas";
+import { AI_PROVIDERS, AI_PROVIDER_IDS, IMAGE_PROVIDER_IDS, aiAddress, type AiProviderId } from "@ics/schemas";
 
 export interface AiConfig {
   /** "recorded" gives fixed answers, for the browser tests only. */
@@ -35,4 +35,18 @@ export function aiStatus(env: Record<string, string | undefined>): AiStatus {
   if (AI_PROVIDERS[provider].speaks !== "claude" && !env.AI_API_KEY) return off("AI_API_KEY isn't set.");
   const { problem, ...address } = aiAddress({ provider, region: env.AWS_REGION, baseUrl: env.AI_BASE_URL });
   return problem ? off(`AI_BASE_URL: ${problem}`) : { ready: true, config: { provider, model, ...address, ...(env.AI_API_KEY && { apiKey: env.AI_API_KEY }) } };
+}
+
+/** The picture service in the server's own settings, used while none is saved on the Settings screen. */
+export function imageStatus(env: Record<string, string | undefined>): AiStatus {
+  const off = (reason: string): AiStatus => ({ ready: false, reason });
+  const provider = env.IMAGE_PROVIDER as AiProviderId | "recorded" | "" | undefined;
+  if (!provider) return off("IMAGE_PROVIDER isn't set.");
+  if (provider === "recorded") return env.CRAWL_TEST_HOST ? { ready: true, config: { provider, model: "recorded" } } : off("Recorded pictures are only for the tests.");
+  if (!IMAGE_PROVIDER_IDS.includes(provider)) return off(`IMAGE_PROVIDER can't be “${provider}”.`);
+  const model = env.IMAGE_MODEL || AI_PROVIDERS[provider].images!.models[0];
+  if (!model) return off("IMAGE_MODEL isn't set.");
+  if (!env.IMAGE_API_KEY) return off("IMAGE_API_KEY isn't set.");
+  const { problem, ...address } = aiAddress({ provider, baseUrl: env.IMAGE_BASE_URL });
+  return problem ? off(`IMAGE_BASE_URL: ${problem}`) : { ready: true, config: { provider, model, ...address, apiKey: env.IMAGE_API_KEY } };
 }

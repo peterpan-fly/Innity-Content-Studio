@@ -1,4 +1,4 @@
-import type { Channel, Evidence, Issue, Permission, Policy, ProductKind, PromptOutcomeType, SignalUnit, Variant } from "@ics/schemas";
+import type { Channel, Evidence, ImageRef, Issue, Permission, Policy, ProductKind, PromptOutcomeType, SignalUnit, Variant } from "@ics/schemas";
 import type { SalesChannel } from "./channels.ts";
 import type { ItemFields } from "./products.ts";
 
@@ -16,6 +16,7 @@ export interface Records {
   approval: ApprovalRecord;
   published: PublishedPage;
   run: Run;
+  picture: Picture;
   post_slot: PostSlot;
   connection: ConnectionRecord;
   changeset: ChangeSetRecord;
@@ -139,7 +140,7 @@ export interface Campaign {
   locale: string;
   channels: Channel[];
   offer: string;
-  plan: { accepted: boolean; units: string[]; merges: { keep: string; merged: string; reason: string }[]; sampled: boolean };
+  plan: { accepted: boolean; units: string[]; merges: { keep: string; merged: string; reason: string }[]; sampled: boolean; /** Accepted, but writing can't start yet, and why. It starts by itself once it can. */ waiting?: string };
   questions: { field: string; question: string }[];
   createdAt: string;
 }
@@ -157,6 +158,8 @@ export interface BlockData {
   title?: string;
   text?: string;
   items?: { title: string; text: string }[];
+  /** The opening section only. */
+  image?: ImageRef;
 }
 export interface BasePage {
   id: string;
@@ -203,6 +206,10 @@ export interface Workflow {
   /** Given to new packs when a plan is accepted. */
   ownerId: string | null;
   dueDays: number | null;
+  /** Reads a new client's website and writes an accepted plan without being asked. On unless it is false. */
+  auto?: boolean;
+  /** Makes a picture for each new output that has room for one. On unless it is false. */
+  pictures?: boolean;
 }
 export interface ApprovalRecord {
   id: string;
@@ -237,6 +244,18 @@ export interface Run {
   status: "running" | "done";
   items: { unitId: string; channel: Channel; status: "queued" | "done" | "failed"; variantId?: string; error?: string; retried?: boolean }[];
   startedAt: string;
+}
+/** One picture being made, or made. Its content is stored apart under the same id. */
+export interface Picture {
+  id: string;
+  variantId: string;
+  status: "queued" | "done" | "failed";
+  /** Made without being asked. It never replaces content that somebody approved in the meantime. */
+  auto: boolean;
+  startedAt: string;
+  finishedAt?: string;
+  error?: string;
+  made?: { prompt: string; model: string; ms: number };
 }
 export interface PostSlot {
   /** The variant id. */
@@ -376,12 +395,17 @@ export interface Context {
   needsVerifiedDomain: boolean;
   /** A real client: websites are really read and models really write, in background jobs. */
   live?: boolean;
+  /** Whether a writer and an illustrator are there. Left out, nothing starts by itself. */
+  canWrite?: boolean;
+  canDraw?: boolean;
 }
 export interface Effects {
   audit: { action: string; detail: string }[];
   usage: { kind: string; quantity: number; credits: number; key: string }[];
   /** Generation runs to continue in the background. */
   runs: string[];
+  /** Pictures to make in the background. */
+  pictures: string[];
   /** Real websites to read in the background. */
   crawls: string[];
   /** Stores to send products to, or read them from, in the background. */

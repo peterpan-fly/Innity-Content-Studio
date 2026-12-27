@@ -2,14 +2,14 @@
 
 One matched landing page, set of ads and set of social posts for every ad group, account, AI-search prompt or brief angle, on brand and approved by a person.
 
-Every feature in the [PRD](docs/PRD.md) can be clicked through with four demo clients, whose content and results are simulated. For real clients, website reading and AI writing are real once an [AI service is set up](docs/RUNBOOK.md). Ad accounts and results are not connected yet. [What is real and what isn't](docs/DECISIONS.md#not-done-yet).
+Every feature in the [PRD](docs/PRD.md) can be clicked through with four demo clients, whose content and results are simulated. For real clients, website reading, AI writing and AI pictures are real, and start by themselves, once an [AI service is set up](docs/RUNBOOK.md). Ad accounts and results are not connected yet. [What is real and what isn't](docs/DECISIONS.md#not-done-yet).
 
 ## What is inside
 
 - **Admin dashboard:** Overview, Approvals, Workflow, Operations and Manage. It covers every brand you can open, or one at a time.
 - **Landing page studio, Social post studio and Ads studio:** click any text in the preview and type. Each has undo, live character counts and the checks beside it.
 - **Product studio:** the product catalogue, with a checked and approved listing for each online store, Malaysian marketplace, Google Merchant Center and Facebook and Instagram shops.
-- **Settings:** for Innity's platform admin. The AI service, KKLIU rules, marketplace partner accounts and what new clients start with.
+- **Settings:** for Innity's platform admin. The AI service, the picture service, KKLIU rules, marketplace partner accounts and what new clients start with.
 - **For each brand:** campaigns, prompts, the brand brain and results.
 
 ## Run it

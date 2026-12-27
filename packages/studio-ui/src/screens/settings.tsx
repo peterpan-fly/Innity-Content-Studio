@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
-  AI_PROVIDERS, AI_PROVIDERS_CHECKED, AI_PROVIDER_IDS, CONTENT_KINDS, ContentKind, PARTNERS, PRODUCT_KINDS, PartnerChannel, ProductKind, TIME_ZONES, asksLess, aiWhere, formatExample, staysInMalaysia,
+  AI_PROVIDERS, AI_PROVIDERS_CHECKED, AI_PROVIDER_IDS, IMAGE_PROVIDER_IDS, CONTENT_KINDS, ContentKind, PARTNERS, PRODUCT_KINDS, PartnerChannel, ProductKind, TIME_ZONES, asksLess, aiWhere, formatExample, staysInMalaysia,
   type AiProviderId, type AiTarget, type ApprovalRules, type ClientDefaults, type SettingsCommand, type SettingsView,
 } from "@ics/schemas";
 import { useStudio } from "../store.tsx";
@@ -22,7 +22,7 @@ export function Settings() {
   const save: Save = async (cmd, done) => {
     try {
       const r = (await api.changeSettings(cmd)) as Record<string, unknown>;
-      if (cmd.type !== "ai.models" && cmd.type !== "ai.check") await Promise.all([load(), refresh()]);
+      if (!["ai.models", "ai.check", "image.models", "image.check"].includes(cmd.type)) await Promise.all([load(), refresh()]);
       if (done) say(done);
       return r;
     } catch (e) {
@@ -36,6 +36,7 @@ export function Settings() {
       {view.demo && <p className="note">This is the demo, so it never takes a real key and never calls an AI service or a marketplace. The KKLIU rules and client defaults do work here.</p>}
       {!view.demo && !view.canKeepKeys && <p className="note">This server can't keep keys yet. Set <code>CHANNEL_SECRET_KEY</code> on the server, then come back.</p>}
       <AiService view={view} save={save} />
+      <Pictures view={view} save={save} />
       <Approval key={JSON.stringify(view.approval)} rules={view.approval} save={save} />
       <Partners view={view} save={save} />
       <Clients key={JSON.stringify(view.clients)} start={view.clients} save={save} />
@@ -56,7 +57,7 @@ function AiService({ view, save }: { view: SettingsView; save: Save }) {
   const { ai, serverAi } = view;
   const check = async () => { setBusy(true); await save({ type: "ai.check" }, "It works. The AI service answered."); setBusy(false); };
   return (
-    <Part title="AI service" sub="Reads websites and writes content for real clients. Demo clients never use it." side={<Button kind={ai ? undefined : "main"} onClick={() => setOpen(true)}>{ai ? "Change" : "Choose a service"}</Button>}>
+    <Part title="AI service" sub="Reads websites and writes content for real clients. Once a key is saved, work starts by itself: new clients' websites are read, and accepted plans are written. People still approve everything. Demo clients never use it." side={<Button kind={ai ? undefined : "main"} onClick={() => setOpen(true)}>{ai ? "Change" : "Choose a service"}</Button>}>
       {ai ? <>
         <p><b>{AI_PROVIDERS[ai.provider].name}</b>, model <code>{ai.model}</code>{ai.region && <>, region <code>{ai.region}</code></>}{ai.baseUrl && <>, at <code>{ai.baseUrl}</code></>}. {ai.keyEnd && `The key ends in ${ai.keyEnd}. `}Saved by {ai.by}, {when(ai.at)}.</p>
         {ai.broken && <p className="issues"><span className="block">The saved key can't be read any more, so real clients have no AI. Choose the service again and enter the key.</span></p>}
@@ -68,10 +69,31 @@ function AiService({ view, save }: { view: SettingsView; save: Save }) {
     </Part>
   );
 }
-function AiForm({ view, save, onClose }: { view: SettingsView; save: Save; onClose: () => void }) {
-  const old = view.ai;
-  const [t, setT] = useState<AiTarget>(old ? { provider: old.provider, region: old.region, place: old.place, baseUrl: old.baseUrl } : { provider: "bedrock", region: "ap-southeast-5" });
-  const [model, setModel] = useState(old?.model ?? AI_PROVIDERS.bedrock.exampleModel!);
+function Pictures({ view, save }: { view: SettingsView; save: Save }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const { ai, images, serverImages } = view;
+  const check = async () => { setBusy(true); await save({ type: "image.check" }, "It works. The service made a picture."); setBusy(false); };
+  return (
+    <Part title="Picture service" sub="Makes pictures for landing pages, ads and social posts, as soon as their words are written. It can be another provider than the AI service." side={<Button aria-label={images ? "Change the picture service" : undefined} onClick={() => setOpen(true)}>{images ? "Change" : "Choose a picture service"}</Button>}>
+      {images ? <>
+        <p><b>{AI_PROVIDERS[images.provider].name}</b>, model <code>{images.model}</code>{images.baseUrl && <>, at <code>{images.baseUrl}</code></>}. {images.auto ? "Turned on by itself, because the AI service's key can make pictures too. " : images.keyEnd && `The key ends in ${images.keyEnd}. `}Saved by {images.by}, {when(images.at)}.</p>
+        {images.broken && <p className="issues"><span className="block">The saved key can't be read any more, so no pictures are made. Choose the service again and enter the key.</span></p>}
+        <Where target={images} />
+        <div className="actions">{!view.demo && <Button aria-label="Test the picture service" busy={busy} onClick={() => void check()}>{busy ? "Testing…" : "Test it"}</Button>}<Button kind="quiet" onClick={() => void save({ type: "image.remove" }, "Pictures are off.")}>Turn pictures off</Button></div>
+      </> : serverImages && !view.imagesOff ? <p>The server's own settings choose <b>{AI_PROVIDERS[serverImages.provider as AiProviderId]?.name ?? serverImages.provider}</b>, model <code>{serverImages.model}</code>.</p>
+        : <p>{view.imagesOff ? "Pictures are turned off. Choose a service to turn them on again." : view.demo ? "None is chosen. The demo's pictures are simulated either way." : ai ? `${AI_PROVIDERS[ai.provider].name} was saved, but no picture model was found for its key. Choose a service here, and content gets pictures. Until then it shows drawings in the brand's colours.` : "None is set up. Content shows drawings in the brand's colours until then."}</p>}
+      {open && <AiForm images view={view} save={save} onClose={() => setOpen(false)} />}
+    </Part>
+  );
+}
+function AiForm({ view, save, onClose, images: forImages }: { images?: boolean; view: SettingsView; save: Save; onClose: () => void }) {
+  const kind = forImages ? "image" : "ai";
+  const modelOf = (id: AiProviderId) => (forImages ? AI_PROVIDERS[id].images?.models[0] : AI_PROVIDERS[id].exampleModel) ?? "";
+  // Pictures can use the AI service's key, when that provider makes them.
+  const old = forImages ? (view.images ?? (view.ai && AI_PROVIDERS[view.ai.provider].images ? { ...view.ai, model: modelOf(view.ai.provider) } : null)) : view.ai;
+  const [t, setT] = useState<AiTarget>(old ? { provider: old.provider, region: old.region, place: old.place, baseUrl: old.baseUrl } : forImages ? { provider: "openai" } : { provider: "bedrock", region: "ap-southeast-5" });
+  const [model, setModel] = useState(old?.model ?? modelOf(t.provider));
   const [key, setKey] = useState("");
   const [abroad, setAbroad] = useState(false);
   const [models, setModels] = useState<string[] | null>(null);
@@ -82,24 +104,24 @@ function AiForm({ view, save, onClose }: { view: SettingsView; save: Save; onClo
   const target = { ...t, ...(key && { key }) };
   const find = async () => {
     setBusy("models");
-    const r = await save({ type: "ai.models", ...target });
+    const r = await save({ type: `${kind}.models`, ...target });
     setBusy("");
     if (r) setModels((r.models as string[] | null) ?? []);
   };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy("save");
-    const ok = await save({ type: "ai.save", ...target, model, acceptAbroad: abroad }, view.demo ? "Saved in the demo. Nothing was tested." : "Tested and saved. Real clients use it from now on.");
+    const ok = await save({ type: `${kind}.save`, ...target, model, acceptAbroad: abroad }, view.demo ? "Saved in the demo. Nothing was tested." : forImages ? "Tested and saved. New content gets pictures from now on." : "Tested and saved. Waiting work starts by itself.");
     setBusy("");
     if (ok) onClose();
   };
   return (
-    <Dialog title="Choose the AI service" onClose={onClose}>
+    <Dialog title={forImages ? "Choose the picture service" : "Choose the AI service"} onClose={onClose}>
       <form onSubmit={(e) => void submit(e)} autoComplete="off">
-        <Select label="Provider" value={t.provider} onChange={(e) => { const provider = e.target.value as AiProviderId; change({ provider, region: provider === "bedrock" ? "ap-southeast-5" : undefined }); setModel(AI_PROVIDERS[provider].exampleModel ?? ""); setKey(""); }}>{AI_PROVIDER_IDS.map((id) => <option key={id} value={id}>{AI_PROVIDERS[id].name}</option>)}</Select>
+        <Select label="Provider" value={t.provider} onChange={(e) => { const provider = e.target.value as AiProviderId; change({ provider, region: provider === "bedrock" ? "ap-southeast-5" : undefined }); setModel(modelOf(provider)); setKey(""); }}>{(forImages ? IMAGE_PROVIDER_IDS : AI_PROVIDER_IDS).map((id) => <option key={id} value={id}>{AI_PROVIDERS[id].name}</option>)}</Select>
         {t.provider === "bedrock" && <Input label="AWS region" value={t.region ?? ""} onChange={(e) => change({ ...t, region: e.target.value })} required hint="ap-southeast-5 is Malaysia." />}
         {p.places && p.places.length > 1 && <Select label="Where it works" value={t.place ?? p.places[0]!.id} onChange={(e) => change({ ...t, place: e.target.value })}>{p.places.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</Select>}
-        {p.address && <Input label="Address" type="url" value={t.baseUrl ?? ""} onChange={(e) => change({ ...t, baseUrl: e.target.value })} placeholder={p.address.hint} required hint={t.provider === "other" ? "The address its guide calls the base URL. It must follow OpenAI's chat format." : `It looks like ${p.address.hint}.`} />}
+        {p.address && <Input label="Address" type="url" value={t.baseUrl ?? ""} onChange={(e) => change({ ...t, baseUrl: e.target.value })} placeholder={p.address.hint} required hint={t.provider === "other" ? "The address its guide calls the base URL. It must follow OpenAI's format." : `It looks like ${p.address.hint}.`} />}
         <Where target={t} />
         {view.demo ? <p className="note">On the real server, the API key goes here. The demo doesn't take one.</p>
           : <Input label="API key" type="password" autoComplete="new-password" spellCheck={false} value={key} onChange={(e) => setKey(e.target.value)} required={!same} hint={same ? "Leave empty to keep the saved key." : "It is encrypted and never shown again."} />}
@@ -107,7 +129,7 @@ function AiForm({ view, save, onClose }: { view: SettingsView; save: Save; onClo
         <datalist id="ai-models">{models?.map((m) => <option key={m} value={m} />)}</datalist>
         {!view.demo && t.provider !== "bedrock" && <div className="actions"><Button busy={busy === "models"} disabled={!key && !same} onClick={() => void find()}>{busy === "models" ? "Looking…" : "Find models for this key"}</Button></div>}
         {!staysInMalaysia(t) && <Check checked={abroad} onChange={(e) => setAbroad(e.target.checked)} required label="Innity accepts that client text is kept outside Malaysia with this choice." />}
-        {!view.demo && <p><small>The test sends one short made-up question, no client text. It costs very little.</small></p>}
+        {!view.demo && <p><small>{forImages ? "The test makes one small picture of a cup of coffee, with no client text. The provider charges for it, usually a few cents. Later pictures are charged one by one." : "The test sends one short made-up question, no client text. It costs very little."}</small></p>}
         <Button kind="main" type="submit" busy={busy === "save"}>{busy === "save" ? "Testing…" : view.demo ? "Save" : "Test and save"}</Button>
               </form>
     </Dialog>

@@ -67,6 +67,8 @@ describe("durable jobs", () => {
   test("generation runs in the background, records usage once and respects the credit limit", async () => {
     const core = createCore({ db: app, inviteSecret: "x", baseUrl: "" });
     const go = (cmd: object, key?: string) => core.command(farah, ws, cmd, key);
+    // This one is about starting a run by hand. tests/live.test.ts covers what starts by itself.
+    await go({ type: "workflow.update", changes: { auto: false, pictures: false } });
     await go({ type: "plan.build", campaignId: "cfw", channels: ["landing_page", "linkedin"] });
     await go({ type: "plan.accept", campaignId: "cfw" });
     const before = (await core.workspace(farah, ws)).account.creditsUsed;
@@ -83,5 +85,6 @@ describe("durable jobs", () => {
     await go({ type: "plan.accept", campaignId: "cfw" });
     await expect(go(generate)).rejects.toMatchObject({ code: "limit" });
     await owner.pool.query("update workspace set monthly_credits = 2000 where id = $1", [ws]);
+    await go({ type: "workflow.update", changes: { auto: true, pictures: true } });
   });
 });

@@ -1,6 +1,6 @@
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { betterAuth } from "better-auth";
-import { aiStatus, createModel } from "@ics/ai";
+import { aiStatus, createImageModel, createModel, imageStatus } from "@ics/ai";
 import { createCore } from "@ics/core";
 import { createAppDb, createAuthDb, requireEnv, schema } from "@ics/db";
 
@@ -27,9 +27,10 @@ function createAuth() {
 }
 const createServer = () => {
   const ai = aiStatus(process.env);
+  const pictures = imageStatus(process.env);
   return {
     auth: createAuth(),
-    core: createCore({ db: createAppDb(requireEnv("DATABASE_URL")), inviteSecret: secret("INVITE_SECRET"), baseUrl: requireEnv("BETTER_AUTH_URL"), model: ai.ready ? createModel(ai.config) : null, serverAi: ai.ready ? { provider: ai.config.provider, model: ai.config.model } : null, storeSecret: process.env.CHANNEL_SECRET_KEY ? secret("CHANNEL_SECRET_KEY") : null, allowPrivate: process.env.CRAWL_TEST_HOST ? [process.env.CRAWL_TEST_HOST] : [] }),
+    core: createCore({ db: createAppDb(requireEnv("DATABASE_URL")), inviteSecret: secret("INVITE_SECRET"), baseUrl: requireEnv("BETTER_AUTH_URL"), model: ai.ready ? createModel(ai.config) : null, serverAi: ai.ready ? { provider: ai.config.provider, model: ai.config.model } : null, images: pictures.ready ? createImageModel(pictures.config) : null, serverImages: pictures.ready ? { provider: pictures.config.provider, model: pictures.config.model } : null, storeSecret: process.env.CHANNEL_SECRET_KEY ? secret("CHANNEL_SECRET_KEY") : null, allowPrivate: process.env.CRAWL_TEST_HOST ? [process.env.CRAWL_TEST_HOST] : [] }),
   };
 };
 
