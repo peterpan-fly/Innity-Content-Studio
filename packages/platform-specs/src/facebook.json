@@ -1,0 +1,13 @@
+{
+  "platform": "meta",
+  "name": "Facebook",
+  "kind": "post",
+  "source_url": "https://developers.facebook.com/docs/pages-api/posts",
+  "verified_at": null,
+  "fields": {
+    "caption": {
+      "label": "Post",
+      "max": 5000
+    }
+  }
+}

@@ -1,0 +1,24 @@
+# Sample data
+
+The four sample clients are Flavettes, Champs and Eyeglo (managed) and Iroro (self-service), under Duopharma Consumer Healthcare.
+
+**From public pages:** product names, ingredients, amounts and directions. Each fact in `packages/prototype/src/seed/brands.ts` has its source URL. Some quotes are shortened, so check the source before using one.
+
+**Made up:** all people, campaigns, ad groups, prompt volumes, visit and conversion numbers, AI answers and approval numbers (`KKLIU 0000/2026`).
+
+**Stand-ins:** colours, fonts and illustrations. They are not the brands' own assets.
+
+Some outputs break a rule on purpose, such as "No. 1" or "50,000 customers" without evidence, to show how the checks stop them.
+
+Nothing here has been approved by Duopharma. Don't publish it.
+
+## Sample people
+
+| Person | Shows |
+| --- | --- |
+| Farah Idris | Client owner with all four brands |
+| Aina Rahman | Innity operator assigned to the three managed brands. Can't approve |
+| Tan Mei Ling | Client approver |
+| Kumar Raj | Runs Iroro alone |
+| Daniel Wong | Innity platform admin. Manages clients, sees no content |
+| Jason Lee | Innity operator with no clients |

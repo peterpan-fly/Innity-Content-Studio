@@ -1,0 +1,17 @@
+{
+  "platform": "x",
+  "name": "X Ads",
+  "kind": "ad",
+  "source_url": "https://business.x.com/en/help/campaign-setup/creative-ad-specifications",
+  "verified_at": null,
+  "fields": {
+    "text": {
+      "label": "Post text",
+      "max": 280
+    },
+    "cardTitle": {
+      "label": "Card title",
+      "max": 70
+    }
+  }
+}

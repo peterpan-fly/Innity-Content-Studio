@@ -1,0 +1,17 @@
+{
+  "platform": "xhs",
+  "name": "XHS note",
+  "kind": "post",
+  "source_url": "https://www.ithome.com/0/944/156.htm",
+  "verified_at": null,
+  "fields": {
+    "title": {
+      "label": "标题",
+      "max": 20
+    },
+    "caption": {
+      "label": "正文",
+      "max": 1000
+    }
+  }
+}

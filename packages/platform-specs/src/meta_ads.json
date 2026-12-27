@@ -1,0 +1,21 @@
+{
+  "platform": "meta",
+  "name": "Meta Ads",
+  "kind": "ad",
+  "source_url": "https://www.facebook.com/business/ads-guide",
+  "verified_at": null,
+  "fields": {
+    "primaryText": {
+      "label": "Primary text",
+      "max": 125
+    },
+    "headline": {
+      "label": "Headline",
+      "max": 40
+    },
+    "description": {
+      "label": "Description",
+      "max": 30
+    }
+  }
+}

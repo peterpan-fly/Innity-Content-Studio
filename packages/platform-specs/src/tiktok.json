@@ -1,0 +1,13 @@
+{
+  "platform": "tiktok",
+  "name": "TikTok",
+  "kind": "post",
+  "source_url": "https://developers.tiktok.com/doc/content-posting-api-reference-direct-post",
+  "verified_at": null,
+  "fields": {
+    "caption": {
+      "label": "Caption",
+      "max": 2200
+    }
+  }
+}

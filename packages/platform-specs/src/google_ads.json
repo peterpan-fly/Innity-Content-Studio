@@ -1,0 +1,21 @@
+{
+  "platform": "google",
+  "name": "Google Ads",
+  "kind": "ad",
+  "source_url": "https://support.google.com/google-ads/answer/7684791",
+  "verified_at": null,
+  "fields": {
+    "headlines": {
+      "label": "Headlines",
+      "max": 30,
+      "count": 15,
+      "minCount": 3
+    },
+    "descriptions": {
+      "label": "Descriptions",
+      "max": 90,
+      "count": 4,
+      "minCount": 2
+    }
+  }
+}

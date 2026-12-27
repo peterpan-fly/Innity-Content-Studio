@@ -1,0 +1,13 @@
+{
+  "platform": "x",
+  "name": "X",
+  "kind": "post",
+  "source_url": "https://docs.x.com/x-api/getting-started/pricing.md",
+  "verified_at": null,
+  "fields": {
+    "caption": {
+      "label": "Post",
+      "max": 280
+    }
+  }
+}

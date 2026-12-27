@@ -1,0 +1,118 @@
+/* eslint-disable react-hooks/refs -- `latest` is only read inside refresh(), never while rendering. */
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { AccountCommand, Permission, Session } from "@ics/schemas";
+import type { Command } from "@ics/prototype";
+import type { StudioApi, WorkspaceData } from "./api.ts";
+
+export interface Route { ws: string | null; screen: string; id?: string }
+/** Addresses look like #flavettes-campaigns-cfa: plain words, so a link always survives. */
+export function readRoute(hash: string): Route {
+  const [a = "", b, id] = decodeURIComponent(hash.replace(/^#/, "")).split("-");
+  if (!a || a === "home" || a === "clients") return { ws: null, screen: a || "home" };
+  return { ws: a, screen: b ?? "overview", id };
+}
+export const href = (ws: string, screen = "overview", id?: string) => `#${[ws, screen, id].filter(Boolean).join("-")}`;
+export function go(to: string) { location.hash = to; }
+
+interface Store {
+  api: StudioApi;
+  session: Session;
+  route: Route;
+  data: WorkspaceData | null;
+  missing: boolean;
+  /** Runs a content command, refreshes the screen and shows any problem. Resolves to undefined on failure. */
+  send<T = unknown>(cmd: Command, done?: string): Promise<T | undefined>;
+  account<T = unknown>(cmd: AccountCommand, done?: string): Promise<T | undefined>;
+  can(p: Permission): boolean;
+  refresh(): Promise<void>;
+  say(text: string, bad?: boolean): void;
+}
+const Ctx = createContext<Store | null>(null);
+export function useStudio() {
+  const s = useContext(Ctx);
+  if (!s) throw new Error("useStudio needs a provider");
+  return s;
+}
+/** For screens inside a workspace, where the data is always loaded. */
+export function useWorkspace() {
+  const s = useStudio();
+  return { ...s, data: s.data!, state: s.data!.state, ws: s.data!.summary, brand: s.data!.state.brand.brand!, link: (screen?: string, id?: string) => href(s.data!.summary.slug, screen, id) };
+}
+
+export function StudioProvider({ api, version, children }: { api: StudioApi; version: number; children: ReactNode }) {
+  const [session, setSession] = useState<Session | null>(null);
+  const [data, setData] = useState<WorkspaceData | null>(null);
+  const [missing, setMissing] = useState(false);
+  const [failed, setFailed] = useState("");
+  const [route, setRoute] = useState<Route>(() => readRoute(typeof location === "undefined" ? "" : location.hash));
+  const [toast, setToast] = useState<{ text: string; bad: boolean; n: number } | null>(null);
+  const latest = useRef(0);
+  const say = useCallback((text: string, bad = false) => setToast({ text, bad, n: Date.now() }), []);
+
+  useEffect(() => {
+    const on = () => { setRoute(readRoute(location.hash)); scrollTo(0, 0); };
+    addEventListener("hashchange", on);
+    return () => removeEventListener("hashchange", on);
+  }, []);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), toast.bad ? 7000 : 3500);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const refresh = useCallback(async () => {
+    const turn = ++latest.current;
+    try {
+      const s = await api.session();
+      const w = route.ws ? s.workspaces.find((x) => x.slug === route.ws && x.access) : undefined;
+      const d = w ? await api.workspace(w.id) : null;
+      if (turn !== latest.current) return; // A newer refresh has started.
+      setSession(s);
+      setData(d);
+      setMissing(Boolean(route.ws && !w));
+      setFailed("");
+    } catch (e) {
+      if (turn === latest.current) setFailed((e as Error).message);
+    }
+  }, [api, route.ws]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- loads from the server; state changes after the answer
+  useEffect(() => { void refresh(); }, [refresh, version]);
+
+  // The server does generation in the background, so keep looking while a run is going.
+  const running = data ? Object.values(data.state.run).some((r) => r.status === "running") : false;
+  useEffect(() => {
+    if (!running || api.kind !== "server") return;
+    const t = setInterval(() => void refresh(), 900);
+    return () => clearInterval(t);
+  }, [running, api, refresh]);
+
+  const store = useMemo<Store | null>(() => {
+    if (!session) return null;
+    const attempt = async <T,>(work: () => Promise<T>, done?: string) => {
+      try {
+        const r = await work();
+        await refresh();
+        if (done) say(done);
+        return r;
+      } catch (e) {
+        say((e as Error).message, true);
+        await refresh();
+        return undefined;
+      }
+    };
+    return {
+      api, session, route, data: data && data.summary.slug === route.ws ? data : null, missing, refresh, say,
+      send: async <T,>(cmd: Command, done?: string) => (await attempt(() => api.command(data!.summary.id, cmd), done))?.result as T | undefined,
+      account: <T,>(cmd: AccountCommand, done?: string) => attempt(() => api.account(cmd) as Promise<T>, done),
+      can: (p) => data?.summary.access?.permissions.includes(p) ?? false,
+    };
+  }, [api, session, route, data, missing, refresh, say]);
+
+  if (!store) return <div className="splash" role="status">{failed || "Opening Content Studio…"}{failed && <button className="btn" onClick={() => void refresh()}>Try again</button>}</div>;
+  return (
+    <Ctx.Provider value={store}>
+      {children}
+      <div className="toasts" role="status" aria-live="polite">{toast && <div key={toast.n} className={toast.bad ? "toast bad" : "toast"}>{toast.text}<button onClick={() => setToast(null)} aria-label="Close message">×</button></div>}</div>
+    </Ctx.Provider>
+  );
+}

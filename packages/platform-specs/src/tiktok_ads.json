@@ -1,0 +1,13 @@
+{
+  "platform": "tiktok",
+  "name": "TikTok Ads",
+  "kind": "ad",
+  "source_url": "https://ads.tiktok.com/help/article/video-ads-specifications",
+  "verified_at": null,
+  "fields": {
+    "caption": {
+      "label": "Ad text",
+      "max": 100
+    }
+  }
+}
