@@ -53,7 +53,8 @@ As of 27 December 2026:
 | Website reading and AI writing for real clients | Built and merged. Not yet tried with a live AI model |
 | Admin dashboard, Landing Page Studio, Social Post Studio, Ads Studio | Built and merged |
 | Product Studio, the fourth studio | Built and merged, except the preview before sending (PROD-09), the price change warning (PROD-12) and PROD-14 |
-| Settings: AI provider, approval number rules, partner accounts, defaults | Being built. No AI provider has been tried with a real key yet |
+| Settings: AI provider, approval number rules, partner accounts, defaults | Built and merged. No AI provider has been tried with a real key yet |
+| Writing that starts by itself, and AI pictures for pages, ads and posts | Built, in pull request 9. No picture provider has been tried with a real key yet |
 | Ad and social connections, results, prompt tracking | Simulated for demo clients, refused for real ones |
 | Image upload and export, custom domain checks, invitation emails, public review links | Not built |
 | Hosting | Not hosted yet. To be hosted in Malaysia |
