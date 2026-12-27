@@ -1,4 +1,5 @@
-import { AppError, VariantContent, contentHash, themeFrom, type Channel, type Permission } from "@ics/schemas";
+import { AppError, PRODUCT_KINDS, VariantContent, contentHash, themeFrom, type Channel, type Permission } from "@ics/schemas";
+import { checkNumber, needsNumber } from "./approval.ts";
 import { CHANNEL_NAME, allText, asSeen, creditCost, findClaims, findIssues, isAd, isBlocked, mergeBlocks, similarity } from "./checks.ts";
 import type { Command } from "./commands.ts";
 import { compose, matchProduct } from "./compose.ts";
@@ -14,7 +15,7 @@ type Status = V["status"];
 export const KINDS: Kind[] = [
   "brand", "crawl", "evidence", "note", "suggestion", "campaign", "base_page", "unit", "variant", "approval", "published", "run",
   "item", "listing", "shop", "feed", "sync",
-  "post_slot", "connection", "changeset", "export", "result", "visibility", "domain", "review_link", "token", "webhook", "settings", "task", "workflow",
+  "post_slot", "connection", "changeset", "export", "result", "visibility", "domain", "review_link", "token", "webhook", "settings", "task", "workflow", "policy",
 ];
 export const emptyState = () => Object.fromEntries(KINDS.map((k) => [k, {}])) as unknown as State;
 
@@ -47,7 +48,8 @@ export function publishBlockers(state: State, v: V, ctx?: Pick<Context, "now" | 
   const out: string[] = [];
   const brand = state.brand.brand!;
   if (!isApproved(state, v)) out.push("This exact version hasn't been approved.");
-  if (brand.adApproval.required && v.regulatoryRef?.contentHash !== v.contentHash) out.push(`It needs a ${brand.adApproval.label} number.`);
+  if (brand.adApproval.asked) out.push(`A workspace admin needs to say whether ${brand.name} needs ${brand.adApproval.label} numbers. The question is in the brand brain.`);
+  if (needsNumber(state, v)) out.push(`It needs a ${brand.adApproval.label} number.`);
   if (v.content.type === "page" && v.content.indexing === "index") {
     const unit = state.unit[v.signalUnitId];
     if (!unit?.gate?.indexingAllowed) out.push("Indexing hasn't been allowed for this prompt.");
@@ -172,7 +174,7 @@ const NEEDS: Partial<Record<Command["type"], Permission>> = {
   "variant.approve": "approve", "variant.reject": "approve", "prompt.allow_indexing": "approve",
   "variant.comment": "view", "page.publish": "publish", "page.unpublish": "publish", "page.rollback": "publish",
   "push.apply": "publish", "post.schedule": "publish", "post.mark": "publish", "domain.add": "admin", "domain.verify": "admin",
-  "connection.set": "admin", "settings.update": "admin", "brand.regulated": "admin", "token.create": "admin", "token.revoke": "admin", "webhook.add": "admin",
+  "connection.set": "admin", "settings.update": "admin", "brand.regulated": "admin", "brand.product_kind": "admin", "token.create": "admin", "token.revoke": "admin", "webhook.add": "admin",
   ...PRODUCT_NEEDS,
   "workflow.update": "admin",
 };
@@ -224,9 +226,16 @@ export function run(before: State, cmd: Command, ctx: Context): { state: State; 
     }
     case "brand.regulated": {
       const brand = state.brand.brand!;
-      brand.adApproval.required = cmd.required;
+      Object.assign(brand.adApproval, { required: cmd.required, asked: false, decided: true });
       brandChanged(state, ctx, cmd.required ? `Publishing now needs a ${brand.adApproval.label} number` : `Publishing no longer needs a ${brand.adApproval.label} number`);
       log("brand.regulated", cmd.required ? "Approval number required" : "Approval number not required");
+      break;
+    }
+    case "brand.product_kind": {
+      const product = state.brand.brand!.products.find((p) => p.id === cmd.productId);
+      if (!product) throw new AppError("not_found", "That product no longer exists.");
+      product.kind = cmd.kind ?? undefined;
+      log("brand.product_kind", `${product.name}: ${cmd.kind ? PRODUCT_KINDS[cmd.kind] : "not set"}`);
       break;
     }
     case "brand.recrawl": {
@@ -451,8 +460,7 @@ export function run(before: State, cmd: Command, ctx: Context): { state: State; 
       break;
     case "variant.regulatory": {
       const v = get(state.variant, cmd.variantId, "variant");
-      const rule = state.brand.brand!.adApproval;
-      if (!new RegExp(rule.pattern).test(cmd.value)) throw new AppError("invalid", `Use the format ${rule.label} 1234/2026.`);
+      checkNumber(state, cmd.value);
       if (!isApproved(state, v)) throw new AppError("conflict", "Get the content approved first. The number belongs to the final version.");
       v.regulatoryRef = { value: cmd.value, contentHash: v.contentHash };
       log("regulatory.recorded", `${cmd.value}: ${nameOf(v)}`);

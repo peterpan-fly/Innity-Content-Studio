@@ -53,7 +53,7 @@ describe("a real client", () => {
     await work();
     const s = await state();
     const brand = s.brand.brand!;
-    expect(Object.values(s.crawl)[0]).toMatchObject({ status: "done", pages: 3, found: { facts: 4, dropped: 2, products: 1, disallowed: 1 }, made: { prompt: "brand-analyst@1", model: "recorded" } });
+    expect(Object.values(s.crawl)[0]).toMatchObject({ status: "done", pages: 3, found: { facts: 4, dropped: 2, products: 1, disallowed: 1 }, made: { prompt: "brand-analyst@2", model: "recorded" } });
     const evidence = Object.values(s.evidence);
     expect(evidence).toHaveLength(4);
     for (const e of evidence) expect(e).toMatchObject({ sourceUrl: expect.stringContaining(site.url), quote: expect.any(String), capturedAt: expect.any(String) });

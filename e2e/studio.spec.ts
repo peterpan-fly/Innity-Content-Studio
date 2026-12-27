@@ -221,3 +221,50 @@ test("Product Studio: import, prepare, approve and publish a feed that only its 
   expect(await feed.text()).toContain("E2E-1");
   expect((await visitor.request.get(address.slice(0, -1) + "0x")).status()).toBe(404);
 });
+
+test("Settings: a platform admin sets the AI service, KKLIU rules and partner accounts, and nobody else can", async ({ page, browser }) => {
+  const clean = async () => expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => [v.id, v.nodes[0]!.html])).toEqual([]);
+  const other = await (await browser.newContext()).newPage();
+  await signInAs(other, "Farah Idris");
+  expect((await other.request.get("/v1/settings")).status()).toBe(404);
+  await other.goto("/#all-settings");
+  await expect(other.getByText("This page is for platform admins")).toBeVisible();
+
+  await signInAs(page, "Daniel Wong");
+  await page.goto("/#all-manage");
+  await page.getByRole("link", { name: "Settings" }).click();
+  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+  await expect(page.getByText("Not confirmed by an adviser yet")).toBeVisible();
+  await clean();
+  if (process.env.SHOTS) {
+    await page.screenshot({ path: `${process.env.SHOTS}/settings.png`, fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.screenshot({ path: `${process.env.SHOTS}/settings-phone.png`, fullPage: true });
+    await page.setViewportSize({ width: 1280, height: 860 });
+  }
+
+  await page.getByRole("button", { name: "Choose a service" }).click();
+  await expect(page.getByText("Kept in Malaysia")).toBeVisible();
+  await page.getByLabel("Provider").selectOption("other");
+  await expect(page.getByText("Kept outside Malaysia", { exact: true })).toBeVisible();
+  await clean();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/settings-ai.png` });
+  await page.getByLabel("Address").fill("https://169.254.169.254/v1");
+  await page.getByLabel("API key").fill("sk-browser-test-0001");
+  await page.getByLabel("Model").fill("kopi-large");
+  await page.getByLabel("Innity accepts").check();
+  await page.getByRole("button", { name: "Test and save" }).click();
+  await expect(page.getByText("isn't a public website address")).toBeVisible();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+
+  await page.getByRole("button", { name: "Add TikTok Shop" }).click();
+  await page.getByLabel("App key").fill("abc123");
+  await page.getByLabel("Service ID").fill("7712");
+  await page.getByLabel("App secret").fill("partner-secret-0001-WXYZ");
+  await page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Ends in WXYZ")).toBeVisible();
+  expect(await (await page.request.get("/v1/settings")).text()).not.toContain("partner-secret");
+  await page.getByRole("button", { name: "Remove TikTok Shop" }).click();
+  await expect(page.getByText("TikTok Shop partner account removed")).toBeVisible();
+});

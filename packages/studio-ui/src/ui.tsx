@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
-import type { VariantStatus } from "@ics/schemas";
+import { PRODUCT_KINDS, type ProductKind, type VariantStatus } from "@ics/schemas";
 
 export const cx = (...c: (string | false | undefined | null)[]) => c.filter(Boolean).join(" ");
 export function Button({ kind, busy, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { kind?: "main" | "quiet" | "danger"; busy?: boolean }) {
@@ -22,6 +22,8 @@ export const Input = ({ label, hint, ...p }: InputHTMLAttributes<HTMLInputElemen
 export const Area = ({ label, hint, ...p }: TextareaHTMLAttributes<HTMLTextAreaElement> & { label: string; hint?: ReactNode }) => <Field label={label} hint={hint}>{(id) => <textarea id={id} rows={4} {...p} />}</Field>;
 export const Select = ({ label, hint, children, ...p }: SelectHTMLAttributes<HTMLSelectElement> & { label: string; hint?: ReactNode }) => <Field label={label} hint={hint}>{(id) => <select id={id} {...p}>{children}</select>}</Field>;
 export const Check = ({ label, ...p }: InputHTMLAttributes<HTMLInputElement> & { label: ReactNode }) => <label className="check"><input type="checkbox" {...p} /><span>{label}</span></label>;
+
+export const KindSelect = ({ name, value, disabled, onChange }: { name: string; value?: ProductKind; disabled?: boolean; onChange: (kind: ProductKind | null) => void }) => <select aria-label={`Kind of product for ${name}`} value={value ?? ""} disabled={disabled} onChange={(e) => onChange((e.target.value || null) as ProductKind | null)}><option value="">Not set</option>{Object.entries(PRODUCT_KINDS).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>;
 
 /** Saves when the person leaves the field, so typing never costs a version per letter. */
 export function SaveField({ label, value, onSave, rows, hint, disabled }: { label: string; value: string; onSave: (v: string) => void; rows?: number; hint?: ReactNode; disabled?: boolean }) {

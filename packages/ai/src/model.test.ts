@@ -53,7 +53,7 @@ describe("the Claude client", () => {
   });
   test("a wrong key is a setup problem, in plain words", async () => {
     reply.status = 401;
-    await expect(ask()).rejects.toMatchObject({ kind: "setup", message: expect.stringMatching(/administrator/) });
+    await expect(ask()).rejects.toMatchObject({ kind: "setup", message: expect.stringMatching(/platform admin/) });
   });
   test("a long website says how much of it was read", async () => {
     const model = { ask: async () => ({ output: {}, made: {} }) } as never;

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { PRODUCT_COMMANDS } from "./products.ts";
-import { Channel, CreativeDesign, Evidence, PromptOutcomeType } from "@ics/schemas";
+import { Channel, CreativeDesign, Evidence, ProductKind, PromptOutcomeType } from "@ics/schemas";
 
 const text = (max = 500) => z.string().trim().min(1).max(max);
 const Hex = z.string().regex(/^#[0-9a-f]{6}$/i, "Enter a colour such as #3451d1");
@@ -38,6 +38,7 @@ export const Command = z.discriminatedUnion("type", [
   c("variant.restore", { variantId: z.string(), version: z.number().int() }),
   c("variant.fix_all", { variantIds: z.array(z.string()).min(1).max(500), find: z.string().min(1).max(200), replace: z.string().max(200) }),
   c("variant.comment", { variantId: z.string(), text: text(1000) }),
+  c("brand.product_kind", { productId: z.string(), kind: ProductKind.nullable() }),
   c("variant.regulatory", { variantId: z.string(), value: text(40) }),
   c("variant.approve", { items: z.array(z.object({ variantId: z.string(), contentHash: z.string() })).min(1).max(500) }),
   c("variant.reject", { variantId: z.string(), reason: text() }),

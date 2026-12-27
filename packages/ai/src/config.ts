@@ -1,29 +1,38 @@
-export type AiConfig = { provider: "anthropic" | "bedrock"; model: string; region?: string } | { provider: "recorded"; model: "recorded" };
+import { AI_PROVIDERS, AI_PROVIDER_IDS, aiAddress, type AiProviderId } from "@ics/schemas";
+
+export interface AiConfig {
+  /** "recorded" gives fixed answers, for the browser tests only. */
+  provider: AiProviderId | "recorded";
+  model: string;
+  /** Bedrock only. */
+  region?: string;
+  /** For everything that isn't Claude. */
+  baseUrl?: string;
+  /** Left out when the SDK finds its own sign-in, such as an AWS role on the server. */
+  apiKey?: string;
+  /** How answers are kept in shape. Found out by the check before saving. */
+  shape?: "schema" | "json";
+}
 export type AiStatus = { ready: true; config: AiConfig } | { ready: false; reason: string };
 
 /**
- * Which AI service to use, from the server's settings (docs/RUNBOOK.md). Keys are read by the SDK
- * itself and never pass through here. Nothing is chosen by default, because the choice decides
- * which countries client text passes through.
+ * The AI service in the server's own settings (docs/RUNBOOK.md), used while none is saved on the
+ * Settings screen. Nothing is chosen by default, because the choice decides which countries client
+ * text passes through.
  */
 export function aiStatus(env: Record<string, string | undefined>): AiStatus {
   const off = (reason: string): AiStatus => ({ ready: false, reason });
-  switch (env.AI_PROVIDER) {
-    case undefined:
-    case "":
-      return off("AI_PROVIDER isn't set.");
-    case "bedrock":
-      if (!env.AWS_REGION) return off("AWS_REGION isn't set.");
-      // Bedrock model names carry the area that text may be processed in, so there is no safe default.
-      if (!env.AI_MODEL) return off("AI_MODEL isn't set.");
-      return { ready: true, config: { provider: "bedrock", model: env.AI_MODEL, region: env.AWS_REGION } };
-    case "anthropic":
-      return { ready: true, config: { provider: "anthropic", model: env.AI_MODEL || "claude-opus-5-6" } };
-    case "recorded":
-      // Fixed answers about a made-up brand would be a disaster for a real client, so only the browser tests can have them.
-      if (!env.CRAWL_TEST_HOST) return off("Recorded answers are only for the tests.");
-      return { ready: true, config: { provider: "recorded", model: "recorded" } };
-    default:
-      return off(`AI_PROVIDER can't be “${env.AI_PROVIDER}”.`);
-  }
+  const provider = env.AI_PROVIDER as AiProviderId | "recorded" | "" | undefined;
+  if (!provider) return off("AI_PROVIDER isn't set.");
+  if (provider === "recorded")
+    // Fixed answers about a made-up brand would be a disaster for a real client, so only the browser tests can have them.
+    return env.CRAWL_TEST_HOST ? { ready: true, config: { provider, model: "recorded" } } : off("Recorded answers are only for the tests.");
+  if (!AI_PROVIDER_IDS.includes(provider)) return off(`AI_PROVIDER can't be “${provider}”.`);
+  // Bedrock model names carry the area that text may be processed in, so there is no safe default.
+  const model = env.AI_MODEL || (provider === "anthropic" ? "claude-opus-5-6" : "");
+  if (provider === "bedrock" && !env.AWS_REGION) return off("AWS_REGION isn't set.");
+  if (!model) return off("AI_MODEL isn't set.");
+  if (AI_PROVIDERS[provider].speaks !== "claude" && !env.AI_API_KEY) return off("AI_API_KEY isn't set.");
+  const { problem, ...address } = aiAddress({ provider, region: env.AWS_REGION, baseUrl: env.AI_BASE_URL });
+  return problem ? off(`AI_BASE_URL: ${problem}`) : { ready: true, config: { provider, model, ...address, ...(env.AI_API_KEY && { apiKey: env.AI_API_KEY }) } };
 }

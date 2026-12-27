@@ -1,14 +1,23 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { schema, type Tx } from "@ics/db";
 import { KINDS, emptyState, type Kind, type State } from "@ics/prototype";
-import { canonicalJson } from "@ics/schemas";
+import { ApprovalRules, ClientDefaults, DEFAULT_POLICY, canonicalJson, type Policy } from "@ics/schemas";
 
-const { workspaceRecord: record, usageEvent } = schema;
+const { workspaceRecord: record, usageEvent, platformSetting } = schema;
+
+/** The settings every brand follows. A row this version can't read counts as the strict default. */
+export async function loadPolicy(tx: Tx): Promise<Policy> {
+  const rows = await tx.select({ key: platformSetting.key, value: platformSetting.value }).from(platformSetting).where(inArray(platformSetting.key, ["approval", "clients"]));
+  const value = (key: string) => rows.find((r) => r.key === key)?.value;
+  const [approval, clients] = [ApprovalRules.safeParse(value("approval")), ClientDefaults.safeParse(value("clients"))];
+  return { id: "policy", approval: approval.success ? approval.data : DEFAULT_POLICY.approval, clients: clients.success ? clients.data : DEFAULT_POLICY.clients };
+}
 
 export async function loadState(tx: Tx, workspaceId: string): Promise<State> {
   const state = emptyState();
   for (const row of await tx.select().from(record).where(eq(record.workspaceId, workspaceId)))
-    if (KINDS.includes(row.kind as Kind)) (state[row.kind as Kind] as Record<string, unknown>)[row.id] = row.data;
+    if (row.kind !== "policy" && KINDS.includes(row.kind as Kind)) (state[row.kind as Kind] as Record<string, unknown>)[row.id] = row.data;
+  state.policy.policy = await loadPolicy(tx);
   return state;
 }
 
@@ -18,6 +27,7 @@ export const lockWorkspace = (tx: Tx, workspaceId: string) => tx.execute(sql`sel
 /** Writes only the records that changed. */
 export async function saveState(tx: Tx, workspaceId: string, before: State, after: State) {
   for (const kind of KINDS) {
+    if (kind === "policy") continue;
     const [old, now] = [before[kind] as Record<string, unknown>, after[kind] as Record<string, unknown>];
     const changed = Object.entries(now).filter(([id, data]) => !(id in old) || canonicalJson(old[id]) !== canonicalJson(data));
     const gone = Object.keys(old).filter((id) => !(id in now));

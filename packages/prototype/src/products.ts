@@ -1,8 +1,9 @@
-import { AppError, contentHash, type Issue, type Permission } from "@ics/schemas";
+import { AppError, PRODUCT_KINDS, ProductKind, contentHash, type Issue, type Permission } from "@ics/schemas";
 import { z } from "zod";
 import { SALES_CHANNELS, SalesChannel } from "./channels.ts";
 import { findClaims } from "./checks.ts";
 import { matchProduct } from "./compose.ts";
+import { approvalApplies, checkNumber, isRegulated } from "./approval.ts";
 import { feedText, fileFor } from "./product-files.ts";
 import { importProducts } from "./product-import.ts";
 import type { Context, Effects, FeedEntry, Item, Listing, Shop, State, Sync } from "./types.ts";
@@ -36,6 +37,7 @@ const ids = z.array(z.string()).min(1).max(500);
 export const PRODUCT_COMMANDS = [
   c("product.save", { id: z.string().optional(), item: ItemFields }),
   c("product.archive", { ids, archived: z.boolean() }),
+  c("product.kind", { ids, kind: ProductKind.nullable() }),
   c("product.import", { text: z.string().trim().min(1).max(900_000) }),
   c("product.campaign", { ids, name: text(80), goal: text(200), offer: optional(80) }),
   c("listing.make", { ids, channels: z.array(SalesChannel).min(1) }),
@@ -51,7 +53,7 @@ export const PRODUCT_COMMANDS = [
 ] as const;
 export type ProductCommand = z.infer<(typeof PRODUCT_COMMANDS)[number]>;
 export const PRODUCT_NEEDS = {
-  "listing.approve": "approve", "listing.reject": "approve", "shop.connect": "admin", "shop.send": "publish",
+  "listing.approve": "approve", "listing.reject": "approve", "shop.connect": "admin", "product.kind": "admin", "shop.send": "publish",
 } satisfies Partial<Record<ProductCommand["type"], Permission>>;
 
 // ---- Rules
@@ -107,7 +109,6 @@ export function listingIssues(state: State, i: Item, l: Pick<Listing, "channel" 
   if (rule.needs.includes("image") && !i.images.length) block("image", "The product has no picture.");
   if (rule.needs.includes("link") && !i.link) block("link", "The product has no product page address.");
   if (rule.needs.includes("brand") && !i.brand) block("brand", "The product has no brand.");
-  if (brand.adApproval.required && !i.registration) block("registration", "The product has no registration number. Health products need the MAL or NOT number from the label.");
   const all = `${l.title}\n${l.description}`;
   for (const word of brand.bannedWords)
     if (new RegExp(`(^|[^\\p{L}])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "iu").test(all)) block("banned_word", `“${word}” is on the brand's banned list.`);
@@ -122,6 +123,11 @@ export function listingIssues(state: State, i: Item, l: Pick<Listing, "channel" 
   return out;
 }
 
+/** The saved checks, and the registration number, which depends on settings that can change at any time. */
+export const issuesOf = (state: State, l: Listing): Issue[] => {
+  const i = state.item[l.itemId];
+  return i && !i.registration && isRegulated(state, i.kind) ? [...l.issues, { code: "registration", severity: "block", message: "The product has no registration number. Health products need the MAL or NOT number from the label." }] : l.issues;
+};
 export function refreshListing(state: State, l: Listing) {
   const i = state.item[l.itemId]!;
   l.issues = listingIssues(state, i, l);
@@ -137,15 +143,16 @@ const refreshItem = (state: State, itemId: string) => { for (const l of Object.v
 export function listingBlockers(state: State, l: Listing): string[] {
   const rule = state.brand.brand!.adApproval;
   return [
-    ...l.issues.filter((x) => x.severity === "block").map((x) => x.message),
+    ...(rule.asked ? [`A workspace admin needs to say whether this brand needs ${rule.label} numbers. The question is in the brand brain.`] : []),
+    ...issuesOf(state, l).filter((x) => x.severity === "block").map((x) => x.message),
     ...(l.status !== "approved" || l.approval?.contentHash !== l.contentHash ? ["This exact version hasn't been approved."] : []),
-    ...(rule.required && l.regulatoryRef?.contentHash !== l.contentHash ? [`It needs a ${rule.label} number.`] : []),
+    ...(l.regulatoryRef?.contentHash !== l.contentHash && approvalApplies(state, "listings", state.item[l.itemId]?.kind) ? [`It needs a ${rule.label} number.`] : []),
   ];
 }
 export type ListingStage = "none" | "fix" | "review" | "rejected" | "number" | "ready" | "sent" | "changed" | "failed";
 export function listingStage(state: State, l: Listing | undefined): ListingStage {
   if (!l) return "none";
-  if (l.issues.some((x) => x.severity === "block")) return "fix";
+  if (issuesOf(state, l).some((x) => x.severity === "block")) return "fix";
   if (l.status === "rejected") return "rejected";
   if (l.status !== "approved") return l.sent ? "changed" : "review";
   if (listingBlockers(state, l).length) return "number";
@@ -237,7 +244,7 @@ export function runProduct(state: State, cmd: ProductCommand, ctx: Context, effe
       if (twin) throw new AppError("conflict", `${fullName(twin)} already uses that product code.`);
       const old = cmd.id ? get(state.item, cmd.id, "product") : null;
       const id = old?.id ?? ctx.newId("p");
-      state.item[id] = { ...cmd.item, images: cmd.item.images.filter(Boolean), id, status: old?.status ?? "active", from: old?.from ?? "Added by hand", updatedAt: at };
+      state.item[id] = { ...cmd.item, images: cmd.item.images.filter(Boolean), id, status: old?.status ?? "active", from: old?.from ?? "Added by hand", ...(old?.kind && { kind: old.kind }), updatedAt: at };
       refreshItem(state, id);
       refreshFeedStock(state);
       log(old ? "product.updated" : "product.added", fullName(state.item[id]));
@@ -247,6 +254,11 @@ export function runProduct(state: State, cmd: ProductCommand, ctx: Context, effe
       for (const id of cmd.ids) Object.assign(get(state.item, id, "product"), { status: cmd.archived ? "archived" : "active", updatedAt: at });
       refreshFeedStock(state);
       log(cmd.archived ? "product.archived" : "product.restored", `${cmd.ids.length} ${cmd.ids.length === 1 ? "product" : "products"}`);
+      return null;
+    }
+    case "product.kind": {
+      for (const id of cmd.ids) get(state.item, id, "product").kind = cmd.kind ?? undefined;
+      log("product.kind", `${cmd.ids.length} ${cmd.ids.length === 1 ? "product" : "products"}: ${cmd.kind ? PRODUCT_KINDS[cmd.kind] : "not set"}`);
       return null;
     }
     case "product.import": {
@@ -302,7 +314,7 @@ export function runProduct(state: State, cmd: ProductCommand, ctx: Context, effe
       for (const { id, contentHash: hash } of cmd.items) {
         const l = get(state.listing, id, "listing");
         refreshListing(state, l);
-        const stop = l.issues.find((x) => x.severity === "block");
+        const stop = issuesOf(state, l).find((x) => x.severity === "block");
         if (l.contentHash !== hash) skipped.push({ id, reason: "It changed after you opened it." });
         else if (stop) skipped.push({ id, reason: stop.message });
         else if (l.status !== "needs_review") skipped.push({ id, reason: `It is already ${l.status}.` });
@@ -324,8 +336,7 @@ export function runProduct(state: State, cmd: ProductCommand, ctx: Context, effe
     }
     case "listing.regulatory": {
       const l = get(state.listing, cmd.id, "listing");
-      const rule = state.brand.brand!.adApproval;
-      if (!new RegExp(rule.pattern).test(cmd.value)) throw new AppError("invalid", `Use the format ${rule.label} 1234/2026.`);
+      checkNumber(state, cmd.value);
       if (l.status !== "approved") throw new AppError("conflict", "Get the listing approved first. The number belongs to the final version.");
       l.regulatoryRef = { value: cmd.value, contentHash: l.contentHash };
       log("regulatory.recorded", `${cmd.value}: ${label(l)}`);

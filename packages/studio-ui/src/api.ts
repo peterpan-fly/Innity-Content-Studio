@@ -1,4 +1,4 @@
-import type { AccountCommand, Session, WorkspaceAccount, WorkspaceSummary } from "@ics/schemas";
+import type { AccountCommand, Session, SettingsCommand, SettingsView, WorkspaceAccount, WorkspaceSummary } from "@ics/schemas";
 import type { Command, SamplePerson, State } from "@ics/prototype";
 
 export interface WorkspaceData {
@@ -15,6 +15,9 @@ export interface StudioApi {
   /** Connects or disconnects a real client's store. Absent in the browser, which never takes keys. */
   store?(id: string, body: Record<string, unknown>): Promise<unknown>;
   account(cmd: AccountCommand): Promise<unknown>;
+  /** Innity's own settings, for platform admins. Keys go in and never come back. */
+  settings(): Promise<SettingsView>;
+  changeSettings(cmd: SettingsCommand): Promise<unknown>;
   /** Sample people to look through the product as. Absent in production. */
   people?: SamplePerson[];
   become?(personId: string): Promise<void>;
@@ -37,6 +40,8 @@ export function createServerApi(opts: Pick<StudioApi, "people" | "become" | "sig
     command: (id, cmd) => call(`/workspaces/${id}/commands`, cmd),
     store: (id, body) => call(`/workspaces/${id}/stores`, body),
     account: (cmd) => call("/account", cmd),
+    settings: () => call("/settings"),
+    changeSettings: (cmd) => call("/settings", cmd),
     ...opts,
   };
 }

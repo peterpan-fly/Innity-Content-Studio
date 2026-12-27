@@ -1,6 +1,6 @@
 import type { SalesChannel } from "../channels.ts";
 import type { Command } from "../commands.ts";
-import { EMPTY_ITEM, listingId, type ItemFields } from "../products.ts";
+import { EMPTY_ITEM, issuesOf, listingId, type ItemFields } from "../products.ts";
 import type { State } from "../types.ts";
 import type { SeedBrand } from "./brands.ts";
 
@@ -48,7 +48,7 @@ export function seedProducts(seed: SeedBrand, now: () => State, act: (cmd: Comma
   const ids = Object.keys(now().item);
   for (const channel of shops) act({ type: "shop.connect", channel, connected: true }, days(-8));
   act({ type: "listing.make", ids, channels: shops }, days(-7));
-  const listings = (part: string[], channels: SalesChannel[]) => part.flatMap((id) => channels.map((c) => now().listing[listingId(id, c)]!)).filter((l) => l && !l.issues.some((x) => x.severity === "block"));
+  const listings = (part: string[], channels: SalesChannel[]) => part.flatMap((id) => channels.map((c) => now().listing[listingId(id, c)]!)).filter((l) => l && !issuesOf(now(), l).some((x) => x.severity === "block"));
   const approve = (ls: ReturnType<typeof listings>, at: Date, number = true) => {
     act({ type: "listing.approve", items: ls.map((l) => ({ id: l.id, contentHash: l.contentHash })) }, at);
     if (seed.regulated && number) for (const l of ls) act({ type: "listing.regulatory", id: l.id, value: `KKLIU 0000/${at.getFullYear()}` }, at);

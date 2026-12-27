@@ -1,12 +1,13 @@
 import { useState } from "react";
 import {
-  CHANNEL_IDS, EMPTY_ITEM, SALES_CHANNELS, activeListings, completeness, feedPath, feedText, fullName, listingId, listingStage, money, readMoney, readyListings, shopOf, syncingNow,
+  CHANNEL_IDS, EMPTY_ITEM, SALES_CHANNELS, activeListings, completeness, feedPath, feedText, fullName, listingId, listingStage, money, readMoney, readyListings, shopOf, isRegulated, issuesOf, policyOf, syncingNow,
   type Item, type ItemFields, type Listing, type ListingStage, type SalesChannel, type State,
 } from "@ics/prototype";
+import { formatExample } from "@ics/schemas";
 import type { WorkspaceData } from "../api.ts";
 import { ProductArt } from "../art.tsx";
 import { WorkspaceScope, go, href, useStudio, useWorkspace } from "../store.tsx";
-import { Area, Button, Check, CopyButton, Dialog, Empty, Head, Input, Part, SaveField, Select, Table, Tag, ago, cx } from "../ui.tsx";
+import { KindSelect, Area, Button, Check, CopyButton, Dialog, Empty, Head, Input, Part, SaveField, Select, Table, Tag, ago, cx } from "../ui.tsx";
 
 const STAGE: Record<ListingStage, [name: string, tone: string]> = {
   none: ["Not prepared", "idle"], fix: ["Needs a fix", "bad"], review: ["To approve", "wait"], rejected: ["Rejected", "bad"], number: ["Needs a KKLIU number", "wait"],
@@ -70,7 +71,7 @@ function Catalogue() {
       {total > 0 && <div className="filters">
         <Input label="Find a product" type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Name, code or barcode" />
         <Select label="Channel" value={channel} onChange={(e) => setChannel(e.target.value)}><option value="">All channels</option>{CHANNEL_IDS.map((c) => <option key={c} value={c}>{SALES_CHANNELS[c].name}</option>)}</Select>
-        <Select label="State" value={state} onChange={(e) => setState(e.target.value)}>{Object.entries(WORK).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</Select>
+        <Select label="State" value={state} onChange={(e) => setState(e.target.value)}>{Object.entries(WORK).filter(([k]) => k !== "number" || boards.some((d) => d.state.brand.brand?.adApproval.required)).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</Select>
       </div>}
       {data && can("edit") && shown.length > 0 && <div className="bulk"><Check label={chosen.length ? `${plural(chosen.length, "product")} chosen` : "Choose all"} checked={chosen.length === shown.length} onChange={(e) => setPicked(e.target.checked ? shown : [])} />
         {chosen.length > 0 && <WorkspaceScope data={data}><Bulk ids={chosen} archived={state === "archived"} onOpen={setOpen} onDone={done} /></WorkspaceScope>}</div>}
@@ -155,7 +156,7 @@ function ImportDialog({ onClose }: { onClose: () => void }) {
 
 const cash = (n: number | null) => (n === null ? "" : (n / 100).toFixed(2));
 function ItemForm({ item, onSaved }: { item: ItemFields & { id?: string }; onSaved: (id: string) => void }) {
-  const { send, can, say, brand } = useWorkspace();
+  const { state, send, can, say, brand } = useWorkspace();
   const [f, setF] = useState(() => ({ ...item, brand: item.brand || brand.name, price: cash(item.price), salePrice: cash(item.salePrice), stock: item.stock?.toString() ?? "", highlights: item.highlights.join("\n"), images: item.images.join("\n") }));
   const [busy, setBusy] = useState(false);
   const off = !can("edit");
@@ -178,7 +179,7 @@ function ItemForm({ item, onSaved }: { item: ItemFields & { id?: string }; onSav
       <Area label="Highlights, one on each line" rows={3} {...field("highlights")} />
       <details open={!item.id || undefined}><summary>More details</summary>
         <div className="pair"><Input label="Option" {...field("option")} hint="Such as a flavour or colour." /><Input label="Option group" {...field("group")} hint="The same words on each option." /><Input label="Size" {...field("size")} /><Input label="Category" {...field("category")} /></div>
-        <div className="pair"><Input label="Barcode" inputMode="numeric" {...field("gtin")} /><Input label="Registration number" {...field("registration")} hint={brand.adApproval.required ? "MAL or NOT number on the label. This brand needs it." : "MAL or NOT number, if there is one."} /></div>
+        <div className="pair"><Input label="Barcode" inputMode="numeric" {...field("gtin")} /><Input label="Registration number" {...field("registration")} hint={isRegulated(state, item.id ? state.item[item.id]?.kind : undefined) ? "MAL or NOT number on the label. This brand needs it." : "MAL or NOT number, if there is one."} /></div>
         <Area label="How to use" rows={2} {...field("howTo")} />
         <Input label="Product page address" type="url" {...field("link")} />
         <Area label="Picture addresses, one on each line" rows={2} {...field("images")} hint="The first is the main picture. Use at least 500 by 500 pixels: Google requires it from 31 January 2027." />
@@ -188,7 +189,7 @@ function ItemForm({ item, onSaved }: { item: ItemFields & { id?: string }; onSav
   );
 }
 function ProductEditor({ id, start }: { id: string; start?: SalesChannel }) {
-  const { state, link, send, can } = useWorkspace();
+  const { state, link, send, can, brand } = useWorkspace();
   const item = state.item[id];
   const mine = CHANNEL_IDS.filter((c) => state.listing[listingId(id, c)]);
   const [channel, setChannel] = useState<SalesChannel | undefined>(start && CHANNEL_IDS.includes(start) ? start : mine[0]);
@@ -203,7 +204,7 @@ function ProductEditor({ id, start }: { id: string; start?: SalesChannel }) {
         {can("edit") && <Button onClick={() => void send({ type: "product.archive", ids: [id], archived: item.status === "active" }, item.status === "active" ? "Archived. Feeds now show it as out of stock." : "Restored.")}>{item.status === "active" ? "Archive" : "Restore"}</Button>}
       </Head>
       <div className="product">
-        <Part title="Product details" sub="A change here sends approved listings back for approval. Stock doesn't."><ItemForm key={item.updatedAt} item={item} onSaved={() => {}} /></Part>
+        <Part title="Product details" sub="A change here sends approved listings back for approval. Stock doesn't."><ItemForm key={item.updatedAt} item={item} onSaved={() => {}} />{brand.adApproval.required && <div className="row"><span>Kind of product<br /><small>Decides whether its listings need a {brand.adApproval.label} number. Only a workspace admin can change it.</small></span><KindSelect name={item.name} value={item.kind} disabled={!can("admin")} onChange={(kind) => void send({ type: "product.kind", ids: [id], kind }, "Saved.")} /></div>}</Part>
         <Part title="Listings">
           <div className="tabs" role="group" aria-label="Channel">{CHANNEL_IDS.map((c) => { const s = listingStage(state, state.listing[listingId(id, c)]); return <button key={c} type="button" aria-pressed={c === at} onClick={() => setChannel(c)}>{s !== "none" && <i className={cx("dot", STAGE[s][1])} />}{SALES_CHANNELS[c].name}<span className="sr">, {STAGE[s][0]}</span></button>; })}</div>
           {listing ? <ListingEditor key={listing.id} listing={listing} item={item} /> : <Empty title={`Not on ${SALES_CHANNELS[at].name} yet`}><p>{SALES_CHANNELS[at].about}</p>{can("edit") && item.status === "active" && <Button kind="main" onClick={() => void send({ type: "listing.make", ids: [id], channels: [at] }, "The listing is ready to check.")}>Prepare the listing</Button>}</Empty>}
@@ -218,6 +219,7 @@ function ListingEditor({ listing: l, item }: { listing: Listing; item: Item }) {
   const [number, setNumber] = useState("");
   const rule = SALES_CHANNELS[l.channel];
   const stage = listingStage(state, l);
+  const issues = issuesOf(state, l);
   const off = !can("edit");
   const edit = (next: { title?: string; description?: string }) => void send({ type: "listing.edit", id: l.id, title: l.title, description: l.description, ...next }, "Saved. This version needs approval.");
   const count = (s: string, max: number) => <span className={[...s].length > max ? "over" : undefined}>{[...s].length} of {max.toLocaleString("en-MY")} characters</span>;
@@ -226,12 +228,12 @@ function ListingEditor({ listing: l, item }: { listing: Listing; item: Item }) {
       <div className="row"><StageTag stage={stage} /><small>Version {l.version}, {ago(l.updatedAt)} by {l.updatedBy}{l.sent && `. Last sent ${ago(l.sent.at)}`}</small></div>
       {l.problem && <p className="issues"><span className="block">{rule.name} didn't take it: {l.problem}</span></p>}
       {l.status === "rejected" && l.approval?.reason && <p className="note">{l.approval.by} rejected this: {l.approval.reason}</p>}
-      {l.issues.length > 0 && <ul className="issues">{l.issues.map((x, n) => <li key={n} className={x.severity === "block" ? "block" : undefined}>{x.message}</li>)}</ul>}
+      {issues.length > 0 && <ul className="issues">{issues.map((x, n) => <li key={n} className={x.severity === "block" ? "block" : undefined}>{x.message}</li>)}</ul>}
       <div className="card"><Picture item={item} /><div><small>{rule.name}</small><h3>{l.title || "No title"}</h3><p><Price item={item} /></p><p className="pre">{l.description}</p></div></div>
       <SaveField label="Title" value={l.title} disabled={off} onSave={(title) => edit({ title })} hint={count(l.title, rule.title.max)} />
       <SaveField label="Description" rows={9} value={l.description} disabled={off} onSave={(description) => edit({ description })} hint={count(l.description, rule.description.max)} />
       <small>{rule.source ? <>Limits checked against <a href={rule.source} target="_blank" rel="noreferrer">{rule.name}'s own guide</a>.</> : `Confirm these limits in ${rule.name} before the first upload.`}</small>
-      {stage === "number" && can("edit") && <form className="inline" onSubmit={(e) => { e.preventDefault(); void send({ type: "listing.regulatory", id: l.id, value: number }, "Number recorded for this version."); }}><Input label={`${brand.adApproval.label} number for this version`} value={number} onChange={(e) => setNumber(e.target.value)} placeholder={`${brand.adApproval.label} 1234/2026`} required /><Button kind="main" type="submit">Record</Button></form>}
+      {stage === "number" && can("edit") && <form className="inline" onSubmit={(e) => { e.preventDefault(); void send({ type: "listing.regulatory", id: l.id, value: number }, "Number recorded for this version."); }}><Input label={`${brand.adApproval.label} number for this version`} value={number} onChange={(e) => setNumber(e.target.value)} placeholder={formatExample(policyOf(state).approval.format)} required /><Button kind="main" type="submit">Record</Button></form>}
       {l.regulatoryRef?.contentHash === l.contentHash && <p className="note">{l.regulatoryRef.value} is recorded for this version.</p>}
       <div className="actions">
         {l.status === "needs_review" && can("approve") && <><Button kind="main" disabled={stage === "fix"} onClick={() => void approve(send, [l])}>Approve this version</Button><Button onClick={() => setWhy("")}>Reject</Button></>}

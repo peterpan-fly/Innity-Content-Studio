@@ -34,13 +34,15 @@ export function seedWorkspace(seed: SeedBrand, now: Date, people: { approver: { 
   state.brand.brand = {
     id: "brand", version: 3, name: seed.name, website: seed.website, ...seed.brand, locked: ["disclaimer"], crawledAt: days(-12).toISOString(),
     localeRules: { "en-MY": "British spelling. Ringgit as RM.", "ms-MY": "Use “anda”. Keep product names in English.", "zh-Hans-MY": "Simplified Chinese, Malaysian usage. Written fresh, never translated." },
-    adApproval: { required: seed.regulated, label: "KKLIU", pattern: "^KKLIU \\d{4}/\\d{4}$", why: "Malaysia's Medicine Advertisements Board must approve this type of advert, and each post needs its own number." },
+    adApproval: { required: seed.regulated, label: "KKLIU", why: "Malaysia's Medicine Advertisements Board must approve this type of advert, and each post needs its own number." },
     history: [
       { version: 3, at: days(-12).toISOString(), by: people.maker, change: "Tightened the tone of voice" },
       { version: 2, at: days(-19).toISOString(), by: people.approver.name, change: "Added banned words" },
       { version: 1, at: days(-20).toISOString(), by: "Brand crawl", change: "First profile, from the website" },
     ],
   };
+  // Champs is left unsorted, so the demo shows both states.
+  if (seed.slug === "flavettes") state.brand.brand.products = state.brand.brand.products.map((p) => ({ ...p, kind: "supplement" }));
   for (const e of seed.evidence) {
     const { url, ageDays, ...rest } = e;
     state.evidence[e.id] = { ...rest, workspaceId: seed.id, sourceUrl: url, capturedAt: days(-(ageDays ?? 12)).toISOString(), approvedBy: people.approver.name } satisfies Evidence;

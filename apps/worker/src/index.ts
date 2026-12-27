@@ -14,7 +14,7 @@ const worker = createWorker(db, createJobHandlers({
 let running = true;
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => (running = false));
 
-console.log(ai.ready ? `Worker ready. AI: ${ai.config.provider}, ${ai.config.model}.` : `Worker ready. No AI for real clients: ${ai.reason}`);
+console.log(ai.ready ? `Worker ready. AI, unless Settings has another: ${ai.config.provider}, ${ai.config.model}.` : `Worker ready. AI comes from the Settings screen. ${ai.reason}`);
 while (running) {
   const worked = await worker.runOnce().catch((e: Error) => {
     console.error("worker:", e.message);

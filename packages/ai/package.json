@@ -4,5 +4,5 @@
   "private": true,
   "type": "module",
   "exports": { ".": "./src/index.ts" },
-  "dependencies": { "@anthropic-ai/bedrock-sdk": "1.4.2", "@anthropic-ai/sdk": "1.25.0", "@ics/platform-specs": "workspace:*", "@ics/schemas": "workspace:*", "zod": "4.6.7" }
+  "dependencies": { "@anthropic-ai/bedrock-sdk": "1.4.2", "@anthropic-ai/sdk": "1.25.0", "@ics/platform-specs": "workspace:*", "@ics/schemas": "workspace:*", "openai": "7.82.1", "zod": "4.6.7" }
 }

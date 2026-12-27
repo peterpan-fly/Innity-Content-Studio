@@ -17,6 +17,19 @@ test("the clickable prototype keeps changes, switches person and starts again", 
   await page.reload();
   await expect(page.getByText("Yes, delegated")).toBeVisible();
 
+  // Settings work here too, but the demo never takes a key.
+  await page.getByRole("button", { name: /^Farah Idris/ }).click();
+  await page.getByRole("button", { name: /^Daniel Wong/ }).click();
+  await page.goto(`${FILE}#all-settings`);
+  await page.getByRole("button", { name: "Choose a service" }).click();
+  await page.getByLabel("Provider").selectOption("openai");
+  await expect(page.locator("input[type=password]")).toHaveCount(0);
+  await page.getByLabel("Innity accepts").check();
+  await page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("accepting that text is kept outside Malaysia")).toBeVisible();
+
+  await page.getByRole("button", { name: /^Daniel Wong/ }).click();
+  await page.getByRole("button", { name: /^Farah Idris/ }).click();
   await page.getByRole("button", { name: /^Farah Idris/ }).click();
   await page.getByRole("button", { name: /^Jason Lee/ }).click();
   await expect(page.getByText("You are now Jason Lee.")).toBeVisible();

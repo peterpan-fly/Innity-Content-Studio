@@ -10,6 +10,8 @@ The four sample clients are Flavettes, Champs and Eyeglo (managed) and Iroro (se
 
 **Made up in Product Studio:** prices, stock, product codes, registration numbers (`MAL0000…`), shop addresses and everything shown as sent. The demo shops, marketplaces and feeds are simulated.
 
+**Rules:** Flavettes, Champs and Eyeglo have the KKLIU rule on because they are health brands. Iroro has it off, as every new client does. The Settings screen works in the single-file prototype, except that it never takes a key or calls a service.
+
 **Stand-ins:** colours, fonts and illustrations. They are not the brands' own assets.
 
 Some outputs break a rule on purpose, such as "No. 1" or "50,000 customers" without evidence, to show how the checks stop them.

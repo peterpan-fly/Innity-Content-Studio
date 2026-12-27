@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ROLE_LABEL, type WorkspaceRole } from "@ics/schemas";
+import { policyOf } from "@ics/prototype";
 import { useWorkspace } from "../store.tsx";
 import { ago, Button, Check, CopyButton, Dialog, Empty, Head, Input, Part, Select, Table, Tag, when } from "../ui.tsx";
 
@@ -10,6 +11,8 @@ export function People() {
   const a = data.account;
   const admin = can("admin");
   const managed = ws.serviceMode === "managed";
+  const { supportHours } = policyOf(data.state).clients;
+  const hours = [...new Set([4, 24, 72, 168].filter((h) => h < supportHours).concat(supportHours))];
   const active = a.grants.filter((g) => !g.revokedAt && new Date(g.expiresAt) > new Date());
   return (
     <>
@@ -20,7 +23,7 @@ export function People() {
       <Part title="Support access" sub="For a limited time, and always in the audit log." side={admin && <Button onClick={() => setOpen("grant")}>Grant access</Button>}><Table head={["Who", "Can", "Reason", "Ends", ""]} rows={active.map((g) => ({ key: g.id, cells: [<b key="b">{g.staff.name}</b>, g.level === "edit" ? "View and edit" : "View only", g.reason, when(g.expiresAt), admin && <Button key="e" kind="danger" onClick={() => void account({ type: "grant.revoke", workspaceId: ws.id, grantId: g.id }, "Access ended.")}>End now</Button>] }))} empty="Nobody has support access." /></Part>
       <Part title="Audit log" sub="Nothing here can be edited or deleted."><Table head={["When", "Who", "What", "Detail"]} rows={a.audit.slice(0, 40).map((l) => ({ key: l.id, cells: [when(l.at), <>{l.actor} {l.actorIsStaff && <Tag>Innity</Tag>}</>, l.action.replace(/[._]/g, " "), l.detail] }))} /></Part>
       {open === "invite" && <Dialog title="Invite someone" onClose={() => setOpen(null)}><form onSubmit={async (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>; if (await account({ type: "invite.create", workspaceId: ws.id, email: f.email!, role: f.role as WorkspaceRole }, "Invitation created. Send them the link.") !== undefined) setOpen(null); }}><Input label="Email" name="email" type="email" required /><Select label="Role" name="role">{ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</Select><Button kind="main" type="submit">Create the invitation</Button></form></Dialog>}
-      {open === "grant" && <Dialog title="Grant support access" onClose={() => setOpen(null)}><form onSubmit={async (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>; if (await account({ type: "grant.create", workspaceId: ws.id, staffEmail: f.email!, level: f.level as "view", hours: Number(f.hours), reason: f.reason! }, "Access granted.") !== undefined) setOpen(null); }}><Input label="Innity staff email" name="email" type="email" defaultValue="jason@innity.example" required /><Select label="They can" name="level"><option value="view">View only</option><option value="edit">View and edit</option></Select><Select label="For" name="hours" defaultValue="24"><option value="4">4 hours</option><option value="24">24 hours</option><option value="72">3 days</option><option value="168">7 days</option></Select><Input label="Reason" name="reason" required /><Button kind="main" type="submit">Grant access</Button></form></Dialog>}
+      {open === "grant" && <Dialog title="Grant support access" onClose={() => setOpen(null)}><form onSubmit={async (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>; if (await account({ type: "grant.create", workspaceId: ws.id, staffEmail: f.email!, level: f.level as "view", hours: Number(f.hours), reason: f.reason! }, "Access granted.") !== undefined) setOpen(null); }}><Input label="Innity staff email" name="email" type="email" defaultValue="jason@innity.example" required /><Select label="They can" name="level"><option value="view">View only</option><option value="edit">View and edit</option></Select><Select label="For" name="hours" defaultValue={hours.includes(24) ? 24 : hours.at(-1)}>{hours.map((h) => <option key={h} value={h}>{h % 24 || h < 48 ? `${h} ${h === 1 ? "hour" : "hours"}` : `${h / 24} days`}</option>)}</Select><Input label="Reason" name="reason" required /><Button kind="main" type="submit">Grant access</Button></form></Dialog>}
     </>
   );
 }
