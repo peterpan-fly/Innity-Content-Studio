@@ -6,7 +6,7 @@ The four sample clients are Flavettes, Champs and Eyeglo (managed) and Iroro (se
 
 **From public pages:** product names, ingredients, amounts and directions. Each fact in `packages/prototype/src/seed/brands.ts` has its source URL. Some quotes are shortened, so check the source before using one.
 
-**Made up:** all people, campaigns, ad groups, prompt volumes, visit and conversion numbers, AI answers and approval numbers (`KKLIU 0000/2026`).
+**Made up:** all people, campaigns, ad groups, due dates, who each pack is assigned to, the failed writing run in Flavettes, prompt volumes, visit and conversion numbers, AI answers and approval numbers (`KKLIU 0000/2026`).
 
 **Stand-ins:** colours, fonts and illustrations. They are not the brands' own assets.
 

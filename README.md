@@ -4,6 +4,12 @@ One matched landing page, set of ads and set of social posts for every ad group,
 
 Every feature in the [PRD](docs/PRD.md) can be clicked through with four demo clients, whose content and results are simulated. For real clients, website reading and AI writing are real once an [AI service is set up](docs/RUNBOOK.md). Ad accounts and results are not connected yet. [What is real and what isn't](docs/DECISIONS.md#not-done-yet).
 
+## What is inside
+
+- **Admin dashboard:** Overview, Approvals, Workflow, Operations and Manage. It covers every brand you can open, or one at a time.
+- **Ads studio, Social post studio and Landing page studio:** click any text in the preview and type. Each has undo, live character counts and the checks beside it.
+- **For each brand:** campaigns, prompts, the brand brain and results.
+
 ## Run it
 
 You need Node 22.12 or later, pnpm 10 and Postgres 16.

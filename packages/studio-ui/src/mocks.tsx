@@ -1,11 +1,14 @@
-import type { Records, Theme } from "@ics/prototype";
-import { mergeBlocks } from "@ics/prototype";
+import type { CreativeDesign } from "@ics/schemas";
+import type { ReactNode } from "react";
+import { DESIGN, mergeBlocks, type Records, type Theme } from "@ics/prototype";
 import { ProductArt } from "./art.tsx";
+import { plainText, type TextSlot } from "./edit.tsx";
 import { LandingPage } from "./landing.tsx";
 import { useWorkspace } from "./store.tsx";
 import { day } from "./ui.tsx";
 
 type V = Records["variant"];
+export type Ratio = "square" | "portrait" | "story" | "wide";
 const one = (x: string | string[] | undefined) => (Array.isArray(x) ? x[0] : x) ?? "";
 
 export function PagePreview({ variant, showChanges }: { variant: V; showChanges?: boolean }) {
@@ -15,46 +18,76 @@ export function PagePreview({ variant, showChanges }: { variant: V; showChanges?
   if (!base) return null;
   return <LandingPage brandName={brand.name} theme={brand.theme} headingFont={brand.headingFont} blocks={mergeBlocks(base, variant.content.blocks)} answer={variant.content.purpose === "answer"} updated={day(variant.updatedAt)} changed={showChanges ? new Set(Object.keys(variant.content.blocks)) : undefined} />;
 }
-const Creative = ({ theme: t, text, name, tall, font }: { theme: Theme; text: string; name: string; tall?: boolean; font: string }) => (
-  <div className={`creative ${tall ? "tall" : ""}`} style={{ background: t.main, color: t.onMain }}><b style={{ fontFamily: `"${font}", sans-serif` }}>{text}</b><ProductArt theme={t} label={name} /><i>{name}</i></div>
-);
+/** The brand's colour pairs. Words always keep enough contrast with what is behind them. */
+export const paint = (t: Theme, background: NonNullable<CreativeDesign["background"]>) =>
+  ({ main: { background: t.main, color: t.onMain }, deep: { background: t.deep, color: "#fff" }, tint: { background: t.tint, color: t.deep }, accent: { background: t.accent, color: t.deep } })[background];
 
+function Creative({ theme, words, name, ratio, font, design }: { theme: Theme; words: ReactNode; name: string; ratio: Ratio; font: string; design?: CreativeDesign }) {
+  const d = { ...DESIGN, ...design };
+  return <div className={`creative ${ratio} at-${d.layout}`} style={paint(theme, d.background)}><b style={{ fontFamily: `"${font}", sans-serif` }}>{words}</b>{d.picture && <ProductArt theme={theme} label={name} />}<i>{name}</i></div>;
+}
+
+/** The words on a picture until somebody writes their own. */
+export function pictureText(state: ReturnType<typeof useWorkspace>["state"], v: V): string {
+  const c = v.content;
+  const headline = state.unit[v.signalUnitId]?.brief?.headline;
+  if (c.type === "ad") return c.design?.text ?? (v.channel === "xhs_ads" ? one(c.fields.title) : v.channel === "x_ads" ? one(c.fields.cardTitle) : (headline ?? one(c.fields.headline)));
+  if (c.type === "post") return c.design?.text ?? (v.channel === "xhs" ? (c.title ?? "") : (headline ?? state.brand.brand!.tagline));
+  return "";
+}
+
+interface MockProps {
+  variant: V;
+  text?: TextSlot;
+  /** Only changes the preview. The same design is used for every size. */
+  ratio?: Ratio;
+  slideTools?: (index: number, count: number) => ReactNode;
+}
 /** Shows a variant roughly as people will meet it on that platform. */
-export function Mock({ variant: v }: { variant: V }) {
+export function Mock({ variant: v, text = plainText, ratio, slideTools }: MockProps) {
   const { brand, state } = useWorkspace();
   const c = v.content;
   const t = brand.theme;
-  const pic = (text: string, tall = false) => <Creative theme={t} text={text} name={brand.name} tall={tall} font={brand.headingFont} />;
+  const pic = (usual: Ratio = "square") => <Creative theme={t} words={text(["design", "text"], pictureText(state, v), "Words on the picture")} name={brand.name} ratio={ratio ?? usual} font={brand.headingFont} design={"design" in c ? c.design : undefined} />;
   const who = (sub: string) => <div className="who"><span style={{ background: t.main, color: t.onMain }}>{brand.name[0]}</span><div><b>{brand.name}</b><small>{sub}</small></div></div>;
-  const headline = state.unit[v.signalUnitId]?.brief?.headline;
 
   if (c.type === "page") return <div className="mini" inert aria-hidden="true"><PagePreview variant={v} /></div>;
   if (c.type === "video_script") {
     const start = (n: number) => c.scenes.slice(0, n).reduce((sum, s) => sum + s.seconds, 0);
     return (
       <div className="mock video">
-        <div className="frames">{c.scenes.map((s, i) => <figure key={i} style={{ background: i % 2 ? t.deep : t.main, color: i % 2 ? "#fff" : t.onMain }}><b>{s.onScreen}</b><small>{start(i)}–{start(i + 1)}s</small></figure>)}</div>
-        <p>{c.caption}</p>
+        <div className="frames">{c.scenes.map((s, i) => <figure key={i} style={paint(t, i % 2 ? "deep" : "main")}><b>{text(["scenes", i, "onScreen"], s.onScreen, `Words on screen, scene ${i + 1}`)}</b><small>{start(i)}–{start(i + 1)}s</small></figure>)}</div>
+        <p>{text(["caption"], c.caption, "Caption", true)}</p>
       </div>
     );
   }
   if (c.type === "ad") {
     const f = c.fields;
+    const field = (k: string, label: string, long?: boolean) => text(["fields", k], one(f[k]), label, long);
+    const list = (k: string, label: string, n: number, gap: string) => [f[k] ?? []].flat().slice(0, n).map((x, i) => <span key={i}>{i > 0 && gap}{text(["fields", k, i], x, `${label} ${i + 1}`, k === "descriptions")}</span>);
     switch (v.channel) {
       case "google_ads":
-        return <div className="mock google"><small>Sponsored · {brand.name.toLowerCase()}.example{c.destination}</small><h4>{[f.headlines].flat().slice(0, 2).join(" | ")}</h4><p>{[f.descriptions].flat().join(" ")}</p></div>;
+        return <div className="mock google"><small>Sponsored · {brand.name.toLowerCase()}.example{c.destination}</small><h4>{list("headlines", "Headline", 3, " | ")}</h4><p>{list("descriptions", "Description", 2, " ")}</p></div>;
       case "chatgpt_ads":
-        return <div className="mock chat"><p className="ask">{one(f.contextHint).replace("People asking: ", "")}</p><div><small>Sponsored</small><b>{one(f.title)}</b><p>{one(f.body)}</p></div></div>;
+        return <div className="mock chat"><p className="ask">{one(f.contextHint).replace("People asking: ", "")}</p><div><small>Sponsored</small><b>{field("title", "Title")}</b><p>{field("body", "Text", true)}</p></div></div>;
       case "xhs_ads":
-        return <div className="mock xhs">{pic(one(f.title), true)}<h4>{one(f.title)}</h4><p className="clamp">{one(f.body)}</p></div>;
+        return <div className="mock xhs" lang="zh-Hans">{pic("portrait")}<h4>{field("title", "Title")}</h4><p className={text === plainText ? "clamp" : "pre"}>{field("body", "Text", true)}</p></div>;
       case "x_ads":
-        return <div className="mock">{who("Ad")}<p className="pre">{one(f.text)}</p>{pic(one(f.cardTitle))}<div className="linkrow"><span>{one(f.cardTitle)}</span></div></div>;
+        return <div className="mock">{who("Ad")}<p className="pre">{field("text", "Post text", true)}</p>{pic("wide")}<div className="linkrow"><span>{field("cardTitle", "Card title")}</span></div></div>;
       default:
-        return <div className="mock">{who("Sponsored")}<p>{one(f.primaryText)}</p>{pic(headline ?? one(f.headline))}<div className="linkrow"><div><b>{one(f.headline)}</b><small>{one(f.description)}</small></div><span className="fake">Learn more</span></div></div>;
+        return <div className="mock">{who("Sponsored")}<p>{field("primaryText", "Primary text", true)}</p>{pic()}<div className="linkrow"><div><b>{field("headline", "Headline")}</b><small>{field("description", "Description")}</small></div><span className="fake">Learn more</span></div></div>;
     }
   }
-  if (v.channel === "xhs") return <div className="mock xhs" lang="zh-Hans">{pic(c.title ?? "", true)}<h4>{c.title}</h4><p className="pre">{c.caption}</p><p className="hash">{c.hashtags.join(" ")}</p></div>;
-  if (c.format === "carousel")
-    return <div className="mock">{who("Carousel")}<div className="slides" tabIndex={0} role="group" aria-label="Carousel slides">{(c.slides ?? []).map((s, i) => <div key={i} style={i === 0 ? { background: t.main, color: t.onMain } : i % 2 ? { background: t.tint, color: t.deep } : { background: t.accent, color: t.deep }}><b style={{ fontFamily: `"${brand.headingFont}", sans-serif` }}>{s}</b>{i === 0 && <ProductArt theme={t} label={brand.name} />}</div>)}</div><p className="pre">{c.caption}</p><p className="hash">{c.hashtags.join(" ")}</p></div>;
-  return <div className="mock">{who("Just now")}<p className="pre">{c.caption}</p>{c.hashtags.length > 0 && <p className="hash">{c.hashtags.join(" ")}</p>}{v.channel !== "x" && pic(headline ?? brand.tagline)}</div>;
+  const caption = <p className="pre">{text(["caption"], c.caption, "Caption", true)}</p>;
+  const tags = c.hashtags.length > 0 && <p className="hash">{c.hashtags.join(" ")}</p>;
+  if (v.channel === "xhs") return <div className="mock xhs" lang="zh-Hans">{pic("portrait")}<h4>{c.title !== undefined && text(["title"], c.title, "Title")}</h4>{caption}{tags}</div>;
+  if (c.format === "carousel") {
+    const slides = c.slides ?? [];
+    const cover = c.design?.background ?? DESIGN.background;
+    const others = (["tint", "accent", "main", "deep"] as const).filter((x) => x !== cover);
+    return <div className="mock">{who("Carousel")}<div className="slides" tabIndex={0} role="group" aria-label="Carousel slides">{slides.map((s, i) => <div key={i} className={`at-${c.design?.layout ?? DESIGN.layout}`} style={paint(t, i === 0 ? cover : others[(i - 1) % 2]!)}><b style={{ fontFamily: `"${brand.headingFont}", sans-serif` }}>{text(["slides", i], s, `Slide ${i + 1}`)}</b>{i === 0 && (c.design?.picture ?? true) && <ProductArt theme={t} label={brand.name} />}{slideTools?.(i, slides.length)}</div>)}</div>{caption}{tags}</div>;
+  }
+  return <div className="mock">{who("Just now")}{caption}{tags}{v.channel !== "x" && pic()}</div>;
 }
+/** Whether this output has a picture whose design can be changed. */
+export const hasPicture = (v: V) => (v.content.type === "ad" ? v.channel !== "google_ads" && v.channel !== "chatgpt_ads" : v.content.type === "post" && v.channel !== "x");

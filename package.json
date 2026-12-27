@@ -25,6 +25,7 @@
     "@axe-core/playwright": "4.14.1",
     "@ics/adapters": "workspace:*",
     "@ics/ai": "workspace:*",
+    "@ics/commerce": "workspace:*",
     "@ics/core": "workspace:*",
     "@ics/crawler": "workspace:*",
     "@ics/db": "workspace:*",

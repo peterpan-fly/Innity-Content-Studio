@@ -116,7 +116,7 @@ describe("a real client", () => {
     await go({ type: "plan.accept", campaignId });
     await go({ type: "plan.generate", campaignId, scope: "rest" });
     await work({ ask: (r) => ((r.input as { channel?: string }).channel === "facebook" ? Promise.reject(new ModelError("refused", "The AI declined.")) : recorded.ask(r)) });
-    const run = Object.values((await state()).run).at(-1)!;
+    const run = Object.values((await state()).run).sort((a, b) => a.startedAt.localeCompare(b.startedAt)).at(-1)!;
     expect(run.items.map((i) => [i.channel, i.status, i.error]).sort()).toEqual([["facebook", "failed", "The AI declined."], ["landing_page", "done", undefined], ["x", "done", undefined]]);
     expect(run.status).toBe("done");
   });

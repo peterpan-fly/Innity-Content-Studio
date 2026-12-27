@@ -1,6 +1,6 @@
 import { AppError, contentHash, type Issue, type Permission } from "@ics/schemas";
 import { z } from "zod";
-import { CHANNEL_IDS, SALES_CHANNELS, SalesChannel } from "./channels.ts";
+import { SALES_CHANNELS, SalesChannel } from "./channels.ts";
 import { findClaims } from "./checks.ts";
 import { matchProduct } from "./compose.ts";
 import { feedText, fileFor } from "./product-files.ts";
@@ -111,9 +111,9 @@ export function listingIssues(state: State, i: Item, l: Pick<Listing, "channel" 
   const all = `${l.title}\n${l.description}`;
   for (const word of brand.bannedWords)
     if (new RegExp(`(^|[^\\p{L}])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "iu").test(all)) block("banned_word", `“${word}” is on the brand's banned list.`);
-  // Numbers printed on the product record itself need no second source. Anything else does (INV-3).
+  // Numbers on the product record itself, its registration number included, need no second source. Anything else does (INV-3).
   const own = [i.name, i.size, i.option, i.price !== null ? money(i.price) : "", i.salePrice !== null ? money(i.salePrice) : ""].join(" ").toLowerCase().replace(/[\s,]/g, "");
-  for (const claim of findClaims(state, { type: "ad", format: "image", fields: { all }, destination: "/" }))
+  for (const claim of findClaims(state, { type: "ad", format: "image", fields: { all: i.registration ? all.replaceAll(i.registration, "") : all }, destination: "/" }))
     if (!claim.evidenceId && !own.includes(claim.text.replace(/[\s,]/g, ""))) block("unsupported_claim", `“${claim.text}” has no source in the evidence library.`);
   if (/\b(free shipping|free delivery|sale|promo|discount|% off|best price|cheap(est)?)\b/i.test(l.title)) block("promo", "Platforms refuse offers in a product title. Use the sale price instead.");
   if (l.title.length > 12 && /[A-Z]/.test(l.title) && l.title === l.title.toUpperCase()) block("capitals", "The title is all in capitals.");
@@ -153,7 +153,7 @@ export function listingStage(state: State, l: Listing | undefined): ListingStage
   return l.sent?.contentHash === l.contentHash ? "sent" : "ready";
 }
 export const activeListings = (state: State, channel: SalesChannel) => Object.values(state.listing).filter((l) => l.channel === channel && state.item[l.itemId]?.status === "active");
-export const canGoOut = (state: State, channel: SalesChannel) => activeListings(state, channel).filter((l) => !listingBlockers(state, l).length);
+export const readyListings = (state: State, channel: SalesChannel) => activeListings(state, channel).filter((l) => !listingBlockers(state, l).length);
 /** A sync that has run for 20 minutes has died, so it no longer blocks a new one. */
 export const syncingNow = (state: State, channel: SalesChannel | null, now: Date) => Object.values(state.sync).find((s) => (!channel || s.channel === channel) && s.status === "running" && now.getTime() - new Date(s.startedAt).getTime() < 20 * 60_000);
 
@@ -352,7 +352,7 @@ export function runProduct(state: State, cmd: ProductCommand, ctx: Context, effe
       if (shopOf(state, cmd.channel).status !== "on") throw new AppError("conflict", rule.link === "file" && ctx.live ? `${rule.name} works by file for now. Download the file instead.` : `Connect ${rule.name} first, or download the file.`);
       if (syncingNow(state, cmd.channel, ctx.now)) throw new AppError("conflict", `${rule.name} is already being updated.`);
       for (const l of activeListings(state, cmd.channel)) refreshListing(state, l);
-      const ready = canGoOut(state, cmd.channel);
+      const ready = readyListings(state, cmd.channel);
       const todo = rule.link === "feed" ? ready : ready.filter((l) => l.sent?.contentHash !== l.contentHash || l.problem);
       if (!ready.length) throw new AppError("conflict", "No listing is ready to send. Each one needs approval first.");
       if (!todo.length) throw new AppError("conflict", `${rule.name} already has the latest version of every approved listing.`);
@@ -381,7 +381,7 @@ export function runProduct(state: State, cmd: ProductCommand, ctx: Context, effe
     }
     case "shop.file": {
       for (const l of activeListings(state, cmd.channel)) refreshListing(state, l);
-      const ready = canGoOut(state, cmd.channel);
+      const ready = readyListings(state, cmd.channel);
       if (!ready.length) throw new AppError("conflict", "No listing is ready yet. Only approved listings go into a file.");
       log("shop.file_made", `${ready.length} for ${SALES_CHANNELS[cmd.channel].name}`);
       return { ...fileFor(cmd.channel, ready.map((l) => entryFor(state.item[l.itemId]!, l)), { name: state.brand.brand!.name, site: state.brand.brand!.website }), count: ready.length, left: activeListings(state, cmd.channel).length - ready.length };
@@ -405,4 +405,3 @@ export function finishSend(state: State, sync: Sync, itemId: string, r: { ok: tr
   else if (l && !r.ok) l.problem = r.error;
   if (sync.items.every((x) => x.status !== "queued")) Object.assign(sync, { status: "done", finishedAt: at });
 }
-export { CHANNEL_IDS };

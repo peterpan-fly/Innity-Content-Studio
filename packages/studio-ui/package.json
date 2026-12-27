@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts", "./landing": "./src/landing.tsx", "./styles.css": "./src/styles.css", "./landing.css": "./src/landing.css" },
+  "exports": { ".": "./src/index.ts", "./landing": "./src/landing.tsx", "./styles.css": "./src/styles.css", "./work.css": "./src/work.css", "./landing.css": "./src/landing.css" },
   "dependencies": {
     "@ics/platform-specs": "workspace:*",
     "@ics/prototype": "workspace:*",

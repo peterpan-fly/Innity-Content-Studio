@@ -33,6 +33,8 @@ export interface Records {
   shop: Shop;
   feed: Feed;
   sync: Sync;
+  task: Task;
+  workflow: Workflow;
 }
 export type Kind = keyof Records;
 export type State = { [K in Kind]: Record<string, Records[K]> };
@@ -176,9 +178,27 @@ export interface VariantExtras {
   comments: { by: string; at: string; text: string }[];
   /** The regulator's number for this exact content. Any edit clears it. */
   regulatoryRef?: { value: string; contentHash: string };
+  /** The team's own check of this exact content, before the client sees it. Never counts as approval. */
+  checked?: { contentHash: string; by: string; at: string };
   updatedAt: string;
   /** Set when a real model wrote the last version. */
   madeBy?: MadeBy;
+}
+/** Who looks after a pack, and by when. The id is the pack's unit id. */
+export interface Task {
+  id: string;
+  assigneeId: string | null;
+  /** A plain date such as 2026-12-31, in the workspace's time zone. */
+  due: string | null;
+  priority: "low" | "normal" | "high";
+}
+export interface Workflow {
+  id: "workflow";
+  /** Adds a check by the team before anything can be approved. */
+  internalCheck: boolean;
+  /** Given to new packs when a plan is accepted. */
+  ownerId: string | null;
+  dueDays: number | null;
 }
 export interface ApprovalRecord {
   id: string;
@@ -211,7 +231,7 @@ export interface Run {
   campaignId: string;
   scope: "samples" | "rest";
   status: "running" | "done";
-  items: { unitId: string; channel: Channel; status: "queued" | "done" | "failed"; variantId?: string; error?: string }[];
+  items: { unitId: string; channel: Channel; status: "queued" | "done" | "failed"; variantId?: string; error?: string; retried?: boolean }[];
   startedAt: string;
 }
 export interface PostSlot {

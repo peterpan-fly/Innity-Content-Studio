@@ -1,15 +1,16 @@
 import { randomUUID } from "node:crypto";
+import { StoreKeys, openStore, seal, sealedFor, storeProblem, type ConnectorOptions } from "@ics/commerce";
 import { ModelError, editContentByChat, toDraft, type Model } from "@ics/ai";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { enterWorkspace, schema, type AppDb, type Tx } from "@ics/db";
 import { enqueue } from "@ics/jobs";
-import { Command, blankState, run, type Context, type PublishedPage, type State } from "@ics/prototype";
+import { Command, SALES_CHANNELS, SalesChannel, blankState, feedText, run, shopOf, type Context, type Feed, type PublishedPage, type State } from "@ics/prototype";
 import {
-  AccountCommand, AppError, contentHash, permissionsFor,
+  AccountCommand, AppError, RESERVED_SLUGS, contentHash, permissionsFor,
   type Access, type AccessVia, type EffectiveRole, type Me, type Session, type WorkspaceAccount, type WorkspaceSummary,
 } from "@ics/schemas";
 import { inviteToken, readInviteToken } from "./invites.ts";
-import { CRAWL, GENERATE } from "./jobs.ts";
+import { CRAWL, GENERATE, SYNC } from "./jobs.ts";
 import { applyChat, brandData, chatLabel, draftFaults, pageDraftOf } from "./live.ts";
 import { loadState, lockWorkspace, recordUsage, saveState, usageThisMonth } from "./state.ts";
 
@@ -73,10 +74,14 @@ export interface CoreOptions {
   baseUrl: string;
   /** The AI service for real clients, or null when none is set up. Demo clients never use it. */
   model?: Model | null;
+  /** Encrypts the keys of clients' stores, or null when none is set. Demo clients never use it. */
+  storeSecret?: string | null;
+  /** For tests only. */
+  stores?: ConnectorOptions;
 }
 const CHAT_CREDITS = 1;
 const NEEDS_AI = new Set(["brand.recrawl", "plan.generate", "variant.chat"]);
-export function createCore({ db, inviteSecret, baseUrl, model = null }: CoreOptions) {
+export function createCore({ db, inviteSecret, baseUrl, model = null, storeSecret = null, stores }: CoreOptions) {
   const summaryOf = <T extends { demo: boolean }>({ demo, ...w }: T) => ({ ...w, writing: demo ? ("demo" as const) : model ? ("real" as const) : ("off" as const) });
   const linkFor = (id: string) => `${baseUrl}/invite/${inviteToken(inviteSecret, id)}`;
 
@@ -217,10 +222,65 @@ export function createCore({ db, inviteSecret, baseUrl, model = null }: CoreOpti
           for (const a of effects.audit) await audit(tx, me, workspaceId, a.action, a.detail);
           for (const runId of effects.runs) await enqueue(tx, { workspaceId, type: GENERATE, input: { runId, slug: workspace.slug, live: !workspace.demo }, key: runId, createdBy: userId });
           for (const crawlId of effects.crawls) await enqueue(tx, { workspaceId, type: CRAWL, input: { crawlId, slug: workspace.slug, website: workspace.website, name: workspace.name }, key: crawlId, createdBy: userId });
+          for (const syncId of effects.syncs) await enqueue(tx, { workspaceId, type: SYNC, input: { syncId }, key: syncId, createdBy: userId });
           return { result: result ?? null };
         });
       });
     },
+
+    /** Connects a real client's own store. The keys are tried before they are kept, and never sent back. */
+    async connectStore(userId: string, workspaceId: string, input: unknown): Promise<{ account: string }> {
+      const allowed = (tx: Tx) => enter(tx, userId, workspaceId).then((w) => {
+        if (!w.access.permissions.includes("admin")) throw new AppError("forbidden", "Only a workspace admin can do this.");
+        if (w.workspace.suspended) throw new AppError("forbidden", "This workspace is suspended.");
+        if (w.workspace.demo) throw new AppError("conflict", "This is a demo client, so it never connects to a real store.");
+        return w;
+      });
+      await db.asUser(userId, allowed);
+      const parsed = StoreKeys.safeParse(input);
+      if (!parsed.success) throw new AppError("invalid", parsed.error.issues[0]?.message ?? "Those keys aren't complete.");
+      const keys = parsed.data;
+      if (!storeSecret) throw new AppError("conflict", "This server can't keep store keys yet. An administrator needs to set CHANNEL_SECRET_KEY.");
+      const account = await openStore(keys, stores).check().catch((e: unknown) => {
+        const words = storeProblem(e);
+        if (!words) throw e;
+        throw new AppError("conflict", words);
+      });
+      return db.asUser(userId, async (tx) => {
+        const { me, workspace } = await allowed(tx);
+        await lockWorkspace(tx, workspaceId);
+        const before = await loadState(tx, workspaceId);
+        const state = structuredClone(started(before, workspace));
+        state.shop[keys.channel] = { id: keys.channel, status: "on", account: account.slice(0, 120), since: new Date().toISOString() };
+        await tx.delete(s.storeKey).where(and(eq(s.storeKey.workspaceId, workspaceId), eq(s.storeKey.channel, keys.channel)));
+        await tx.insert(s.storeKey).values({ workspaceId, channel: keys.channel, sealed: seal(storeSecret, sealedFor(workspaceId, keys.channel), keys), addedBy: me.id });
+        await saveState(tx, workspaceId, before, state);
+        await audit(tx, me, workspaceId, "shop.connected", `${SALES_CHANNELS[keys.channel].name}: ${account.slice(0, 120)}`);
+        return { account };
+      });
+    },
+    /** Deletes the keys. Products already in the store stay there. */
+    disconnectStore: (userId: string, workspaceId: string, channel: unknown): Promise<null> =>
+      db.asUser(userId, async (tx) => {
+        const { me, access } = await enter(tx, userId, workspaceId);
+        if (!access.permissions.includes("admin")) throw new AppError("forbidden", "Only a workspace admin can do this.");
+        const id = SalesChannel.safeParse(channel);
+        if (!id.success) throw new AppError("invalid", "That channel isn't known.");
+        await lockWorkspace(tx, workspaceId);
+        const before = await loadState(tx, workspaceId);
+        const state = structuredClone(before);
+        await tx.delete(s.storeKey).where(and(eq(s.storeKey.workspaceId, workspaceId), eq(s.storeKey.channel, id.data)));
+        state.shop[id.data] = { ...shopOf(state, id.data), status: "off", since: null };
+        await saveState(tx, workspaceId, before, state);
+        await audit(tx, me, workspaceId, "shop.disconnected", SALES_CHANNELS[id.data].name);
+        return null;
+      }),
+    /** What Google or Meta reads. Only somebody with the whole address gets anything. */
+    publicFeed: (slug: string, channel: string, token: string) =>
+      db.asVisitor(async (tx) => {
+        const { rows } = await tx.execute<{ feed: Feed | null }>(sql`select app.product_feed(${slug}, ${channel}, ${token}) as feed`);
+        return rows[0]?.feed ? feedText(channel, rows[0].feed) : null;
+      }),
 
     /** People, access, limits and service mode. */
     account: (userId: string, input: unknown, key?: string) =>
@@ -357,7 +417,7 @@ async function createClient(tx: Tx, me: Me, cmd: Extract<AccountCommand, { type:
   const taken = await tx.select({ id: s.workspace.id }).from(s.workspace).where(inArray(s.workspace.slug, [wanted]));
   const [w] = await tx
     .insert(s.workspace)
-    .values({ organizationId: org!.id, slug: taken.length ? wanted + org!.id.slice(0, 4) : wanted, name: cmd.brand, website: cmd.website, serviceMode: cmd.serviceMode, plan: cmd.serviceMode === "managed" ? "contract" : "trial" })
+    .values({ organizationId: org!.id, slug: taken.length || RESERVED_SLUGS.includes(wanted) ? wanted + org!.id.slice(0, 4) : wanted, name: cmd.brand, website: cmd.website, serviceMode: cmd.serviceMode, plan: cmd.serviceMode === "managed" ? "contract" : "trial" })
     .returning();
   await enterWorkspace(tx, w!.id);
   const [invite] = await tx.insert(s.invitation).values({ workspaceId: w!.id, email: cmd.ownerEmail.toLowerCase(), role: "owner", invitedBy: me.id }).returning({ id: s.invitation.id });

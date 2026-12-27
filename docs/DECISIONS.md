@@ -22,12 +22,18 @@ Where the code departs from the PRD, or picks between options it leaves open.
 | One brief per signal, then one writer call per channel. No separate critic model | The code checks catch what can be measured, and a person reviews the rest | M3, with real examples to judge |
 | A chat edit for a real client costs 1 credit. Reading a website costs 4 | Real calls cost money. Placeholder prices | When pricing is set |
 | The crawler reads HTML and doesn't run scripts | Safer and simpler. Sites that are empty without scripts get a clear message | If clients' sites need it |
+| One admin dashboard for approvals, workflow, operations and management, and one studio for each kind of output | The product owner asked for this layout on 27 December 2026. The dashboard reads the same commands and permissions as every other screen, so it can't show or do more than the person's role allows | |
+| The internal check is a setting for each brand, off by default | Some teams want an Innity colleague to look before the client does. It never replaces approval | |
+| A page's content hash covers the sections it takes from the original page | Visitors see those words too, so changing the original sends every page that shows them back to review | |
+| Trying failed outputs again starts a new run | The first run stays as a record of what went wrong | |
+| `all`, `home` and `clients` can't be brand addresses | The studio uses them for its own screens | |
 | TypeScript 6 | `typescript-eslint` doesn't support 7 yet | |
 
 ## Not done yet
 
 - Ad and social connections, AI answer sampling, visitor measurement, custom domains and payment. These are simulated for demo clients. For real clients, connecting, pushing and sampling are refused. Verifying a domain is still a stand-in for everyone.
 - Writing quality with a real model hasn't been measured. The tests use recorded answers.
+- Pictures in ads and posts are drawn from the brand colours and a stand-in illustration. There is no image upload or image export yet, and the picture sizes are only previews.
 - The client review link opens as a preview for signed-in people. It has no public address yet.
 - Invitation emails aren't sent. An admin copies the link.
 - Platform limits other than ChatGPT Ads haven't been checked against each platform's current documentation (`verified_at` is empty). Check them in M5.
