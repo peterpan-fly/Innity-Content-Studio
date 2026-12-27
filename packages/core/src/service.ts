@@ -5,7 +5,7 @@ import { enterWorkspace, schema, type AppDb, type Tx } from "@ics/db";
 import { enqueue } from "@ics/jobs";
 import { Command, blankState, run, type Context, type PublishedPage, type State } from "@ics/prototype";
 import {
-  AccountCommand, AppError, contentHash, permissionsFor,
+  AccountCommand, AppError, RESERVED_SLUGS, contentHash, permissionsFor,
   type Access, type AccessVia, type EffectiveRole, type Me, type Session, type WorkspaceAccount, type WorkspaceSummary,
 } from "@ics/schemas";
 import { inviteToken, readInviteToken } from "./invites.ts";
@@ -357,7 +357,7 @@ async function createClient(tx: Tx, me: Me, cmd: Extract<AccountCommand, { type:
   const taken = await tx.select({ id: s.workspace.id }).from(s.workspace).where(inArray(s.workspace.slug, [wanted]));
   const [w] = await tx
     .insert(s.workspace)
-    .values({ organizationId: org!.id, slug: taken.length ? wanted + org!.id.slice(0, 4) : wanted, name: cmd.brand, website: cmd.website, serviceMode: cmd.serviceMode, plan: cmd.serviceMode === "managed" ? "contract" : "trial" })
+    .values({ organizationId: org!.id, slug: taken.length || RESERVED_SLUGS.includes(wanted) ? wanted + org!.id.slice(0, 4) : wanted, name: cmd.brand, website: cmd.website, serviceMode: cmd.serviceMode, plan: cmd.serviceMode === "managed" ? "contract" : "trial" })
     .returning();
   await enterWorkspace(tx, w!.id);
   const [invite] = await tx.insert(s.invitation).values({ workspaceId: w!.id, email: cmd.ownerEmail.toLowerCase(), role: "owner", invitedBy: me.id }).returning({ id: s.invitation.id });

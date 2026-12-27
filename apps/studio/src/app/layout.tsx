@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import "@ics/studio-ui/styles.css";
+import "@ics/studio-ui/work.css";
 import "@ics/studio-ui/landing.css";
 import "./pages.css";
 

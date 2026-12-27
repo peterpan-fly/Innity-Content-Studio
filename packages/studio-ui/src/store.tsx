@@ -8,20 +8,27 @@ export interface Route { ws: string | null; screen: string; id?: string }
 /** Addresses look like #flavettes-campaigns-cfa: plain words, so a link always survives. */
 export function readRoute(hash: string): Route {
   const [a = "", b, id] = decodeURIComponent(hash.replace(/^#/, "")).split("-");
-  if (!a || a === "home" || a === "clients") return { ws: null, screen: a || "home" };
+  if (!a || a === "home") return { ws: null, screen: "overview" };
+  if (a === "clients") return { ws: null, screen: "manage" };
+  // "all" stands for every brand the person can open.
+  if (a === "all") return { ws: null, screen: b ?? "overview", id };
   return { ws: a, screen: b ?? "overview", id };
 }
-export const href = (ws: string, screen = "overview", id?: string) => `#${[ws, screen, id].filter(Boolean).join("-")}`;
+export const href = (ws: string | null, screen = "overview", id?: string) => (!ws && screen === "overview" ? "#home" : `#${[ws ?? "all", screen, id].filter(Boolean).join("-")}`);
 export function go(to: string) { location.hash = to; }
 
 interface Store {
   api: StudioApi;
   session: Session;
   route: Route;
+  /** The open brand. Null while looking at every brand. */
   data: WorkspaceData | null;
+  /** What the dashboard works on: the open brand, or every brand the person can open. Null while loading. */
+  boards: WorkspaceData[] | null;
   missing: boolean;
   /** Runs a content command, refreshes the screen and shows any problem. Resolves to undefined on failure. */
   send<T = unknown>(cmd: Command, done?: string): Promise<T | undefined>;
+  sendTo<T = unknown>(workspaceId: string, cmd: Command, done?: string): Promise<T | undefined>;
   account<T = unknown>(cmd: AccountCommand, done?: string): Promise<T | undefined>;
   can(p: Permission): boolean;
   refresh(): Promise<void>;
@@ -39,9 +46,16 @@ export function useWorkspace() {
   return { ...s, data: s.data!, state: s.data!.state, ws: s.data!.summary, brand: s.data!.state.brand.brand!, link: (screen?: string, id?: string) => href(s.data!.summary.slug, screen, id) };
 }
 
+/** Shows one brand's content inside a screen that covers several, with that brand's own permissions. */
+export function WorkspaceScope({ data, children }: { data: WorkspaceData; children: ReactNode }) {
+  const s = useStudio();
+  const value: Store = { ...s, data, send: (cmd, done) => s.sendTo(data.summary.id, cmd, done), can: (p) => data.summary.access?.permissions.includes(p) ?? false };
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
 export function StudioProvider({ api, version, children }: { api: StudioApi; version: number; children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
-  const [data, setData] = useState<WorkspaceData | null>(null);
+  const [loaded, setLoaded] = useState<{ scope: string | null; list: WorkspaceData[] } | null>(null);
   const [missing, setMissing] = useState(false);
   const [failed, setFailed] = useState("");
   const [route, setRoute] = useState<Route>(() => readRoute(typeof location === "undefined" ? "" : location.hash));
@@ -64,12 +78,12 @@ export function StudioProvider({ api, version, children }: { api: StudioApi; ver
     const turn = ++latest.current;
     try {
       const s = await api.session();
-      const w = route.ws ? s.workspaces.find((x) => x.slug === route.ws && x.access) : undefined;
-      const d = w ? await api.workspace(w.id) : null;
+      const open = s.workspaces.filter((x) => x.access && (!route.ws || x.slug === route.ws));
+      const list = await Promise.all(open.map((w) => api.workspace(w.id)));
       if (turn !== latest.current) return; // A newer refresh has started.
       setSession(s);
-      setData(d);
-      setMissing(Boolean(route.ws && !w));
+      setLoaded({ scope: route.ws, list });
+      setMissing(Boolean(route.ws && !open.length));
       setFailed("");
     } catch (e) {
       if (turn === latest.current) setFailed((e as Error).message);
@@ -79,7 +93,7 @@ export function StudioProvider({ api, version, children }: { api: StudioApi; ver
   useEffect(() => { void refresh(); }, [refresh, version]);
 
   // The server does generation in the background, so keep looking while a run is going.
-  const running = data ? Object.values(data.state.run).some((r) => r.status === "running") || Boolean(readingNow(data.state, new Date())) : false;
+  const running = loaded?.list.some((d) => Object.values(d.state.run).some((r) => r.status === "running") || Boolean(readingNow(d.state, new Date()))) ?? false;
   useEffect(() => {
     if (!running || api.kind !== "server") return;
     const t = setInterval(() => void refresh(), 900);
@@ -100,13 +114,16 @@ export function StudioProvider({ api, version, children }: { api: StudioApi; ver
         return undefined;
       }
     };
+    const boards = loaded?.scope === route.ws ? loaded.list : null;
+    const data = route.ws ? (boards?.[0] ?? null) : null;
+    const sendTo = async <T,>(id: string, cmd: Command, done?: string) => (await attempt(() => api.command(id, cmd), done))?.result as T | undefined;
     return {
-      api, session, route, data: data && data.summary.slug === route.ws ? data : null, missing, refresh, say,
-      send: async <T,>(cmd: Command, done?: string) => (await attempt(() => api.command(data!.summary.id, cmd), done))?.result as T | undefined,
+      api, session, route, data, boards, missing, refresh, say, sendTo,
+      send: <T,>(cmd: Command, done?: string) => sendTo<T>(data!.summary.id, cmd, done),
       account: <T,>(cmd: AccountCommand, done?: string) => attempt(() => api.account(cmd) as Promise<T>, done),
       can: (p) => data?.summary.access?.permissions.includes(p) ?? false,
     };
-  }, [api, session, route, data, missing, refresh, say]);
+  }, [api, session, route, loaded, missing, refresh, say]);
 
   if (!store) return <div className="splash" role="status">{failed || "Opening Content Studio…"}{failed && <button className="btn" onClick={() => void refresh()}>Try again</button>}</div>;
   return (

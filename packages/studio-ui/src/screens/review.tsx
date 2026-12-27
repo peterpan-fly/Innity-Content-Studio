@@ -1,14 +1,14 @@
-import { useState } from "react";
-import { CHANNEL_NAME, approvalOf, isBlocked, mergeBlocks, publishBlockers, type Records } from "@ics/prototype";
+import { useState, type ReactNode } from "react";
+import { CHANNEL_NAME, approvalOf, isAd, isBlocked, isChecked, isPost, mergeBlocks, publishBlockers, stepOf, studioFor, type Records } from "@ics/prototype";
 import { specs, textLength, type Spec } from "@ics/platform-specs";
 import { LandingPage } from "../landing.tsx";
 import { Mock, PagePreview } from "../mocks.tsx";
 import { useWorkspace } from "../store.tsx";
-import { ago, Area, Button, Check, cx, Dialog, Empty, Head, Input, LOCALE, Part, SaveField, Select, StatusTag, Tag } from "../ui.tsx";
+import { ago, Area, Button, Check, cx, Dialog, Empty, Head, Input, LOCALE, Part, SaveField, Select, StatusTag, Tag, when } from "../ui.tsx";
 
 type V = Records["variant"];
 const live = (v: V) => v.status !== "archived";
-export const packOf = (vs: Record<string, V>, unitId: string) => Object.values(vs).filter((v) => v.signalUnitId === unitId && live(v));
+export const packOf = (vs: Record<string, V>, unitId: string) => Object.values(vs).filter((v) => v.signalUnitId === unitId && live(v)).sort((a, b) => a.id.localeCompare(b.id));
 
 export function Review({ filter }: { filter?: string }) {
   const { state, link, can, send, say } = useWorkspace();
@@ -27,7 +27,7 @@ export function Review({ filter }: { filter?: string }) {
   };
   return (
     <>
-      <Head title="Review" sub="A pack holds every output for one signal. Decide on it as a whole or piece by piece."><Button onClick={() => setSharing(true)}>Client review link</Button>{can("edit") && <Button onClick={() => setFixing(true)}>Fix many at once</Button>}</Head>
+      <Head title="Review by pack" sub="A pack holds every output for one signal. Decide on it as a whole or piece by piece."><Button onClick={() => setSharing(true)}>Client review link</Button>{can("edit") && <Button onClick={() => setFixing(true)}>Fix many at once</Button>}</Head>
       <div className="filters">
         <Select label="Campaign" value={campaign} onChange={(e) => setCampaign(e.target.value)}><option value="">All campaigns</option>{Object.values(state.campaign).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select>
         <Select label="Show" value={show} onChange={(e) => setShow(e.target.value)}><option value="open">Waiting for review</option><option value="fix">Needs a fix</option><option value="all">Everything</option></Select>
@@ -90,7 +90,6 @@ export function Pack({ unitId }: { unitId: string }) {
   const { state, link, can, send, say } = useWorkspace();
   const unit = state.unit[unitId];
   const [openId, setOpen] = useState<string | null>(null);
-  const [rejecting, setRejecting] = useState(false);
   if (!unit) return <Empty title="That signal no longer exists"><a href={link("review")}>Back to review</a></Empty>;
   const vs = packOf(state.variant, unitId);
   const c = state.campaign[unit.campaignId]!;
@@ -98,13 +97,15 @@ export function Pack({ unitId }: { unitId: string }) {
   const at = siblings.indexOf(unitId);
   const open = vs.find((v) => v.id === openId) ?? vs.find((v) => v.channel === "landing_page") ?? vs[0];
   const waiting = vs.filter((v) => v.status === "needs_review");
-  const ok = waiting.filter((v) => !isBlocked(v));
+  const ok = waiting.filter((v) => stepOf(state, v) === "approve");
+  const check = waiting.filter((v) => stepOf(state, v) === "check");
   const evidence = [...new Set(vs.flatMap((v) => v.claims.map((x) => x.evidenceId)))].filter((x): x is string => Boolean(x && state.evidence[x]));
   return (
     <>
       <nav className="crumbs" aria-label="Pack"><a href={link("campaigns", c.id)}>{c.name}</a><span>{at >= 0 && `${at + 1} of ${siblings.length}`}</span>{at > 0 && <a href={link("pack", siblings[at - 1])}>Previous</a>}{at >= 0 && at < siblings.length - 1 && <a href={link("pack", siblings[at + 1])}>Next</a>}</nav>
       <Head title={unit.name} sub={<>{unit.kind.replace("_", " ")}{unit.audience || unit.rawText !== unit.name ? `. ${unit.audience ?? unit.rawText}` : ""} · {LOCALE[unit.locale] ?? unit.locale} · Promise: {c.offer}</>}>
-        {can("approve") && waiting.length > 0 && <Button kind="main" disabled={!ok.length} onClick={async () => { const r = await send<{ approved: number; skipped: unknown[] }>({ type: "variant.approve", items: waiting.map((v) => ({ variantId: v.id, contentHash: v.contentHash })) }); if (r) say(`${r.approved} approved${r.skipped.length ? `, ${r.skipped.length} still need a fix` : ""}.`); }}>Approve {ok.length} of {waiting.length}</Button>}
+        {can("edit") && check.length > 0 && <Button onClick={async () => { const r = await send<{ checked: number }>({ type: "workflow.check", items: check.map((v) => ({ variantId: v.id, contentHash: v.contentHash })) }); if (r) say(`${r.checked} passed the internal check.`); }}>Pass the check for {check.length}</Button>}
+        {can("approve") && waiting.length > 0 && <Button kind="main" disabled={!ok.length} onClick={async () => { const r = await send<{ approved: number; skipped: unknown[] }>({ type: "variant.approve", items: waiting.map((v) => ({ variantId: v.id, contentHash: v.contentHash })) }); if (r) say(`${r.approved} approved${r.skipped.length ? `, ${r.skipped.length} aren't ready` : ""}.`); }}>Approve {ok.length} of {waiting.length}</Button>}
       </Head>
       {!vs.length || !open ? <Empty title="Nothing has been made for this signal"><a className="btn main" href={link("campaigns", c.id)}>Open the campaign</a></Empty> : (
         <div className="studio">
@@ -113,10 +114,9 @@ export function Pack({ unitId }: { unitId: string }) {
             {open.channel === "landing_page" ? <PageStage key={open.id} variant={open} /> : <div className="stage"><Mock variant={open} /></div>}
             <Part title="Evidence used in this pack">{evidence.length ? <ul className="list">{evidence.map((e) => <li key={e}><b>{state.evidence[e]!.statement}</b><span>“{state.evidence[e]!.quote}” <a href={state.evidence[e]!.sourceUrl} target="_blank" rel="noreferrer">Source</a></span></li>)}</ul> : <p className="none">This pack makes no number, price or comparison claims.</p>}</Part>
           </div>
-          <Inspector key={open.id} v={open} onReject={() => setRejecting(true)} />
+          <Inspector key={open.id} v={open}><a className="btn" href={link(studioFor(open.channel), open.id)}>Open in the {STUDIO_NAME[studioFor(open.channel)].toLowerCase()}</a><Fields v={open} /></Inspector>
         </div>
       )}
-      {rejecting && open && <Dialog title="Reject with a reason" onClose={() => setRejecting(false)}><form onSubmit={async (e) => { e.preventDefault(); if (await send({ type: "variant.reject", variantId: open.id, reason: String(new FormData(e.currentTarget).get("reason")) }, "Rejected. The maker can see your reason.") !== undefined) setRejecting(false); }}><Area label="What needs to change?" name="reason" required /><Button kind="danger" type="submit">Reject</Button></form></Dialog>}
     </>
   );
 }
@@ -135,9 +135,11 @@ function PageStage({ variant }: { variant: V }) {
 }
 
 const PAGE_FIELDS = [["headline", "Headline"], ["subhead", "Introduction"], ["title", "Section title"], ["text", "Text"], ["cta", "Button"]] as const;
-const BLOCK_NAME: Record<string, string> = { hero: "Opening", benefits: "Benefits", proof: "Proof", steps: "Steps", comparison: "Comparison", faq: "Questions", form: "Form", cta: "Closing action", legal: "Legal text" };
+export const BLOCK_NAME: Record<string, string> = { hero: "Opening", benefits: "Benefits", proof: "Proof", steps: "Steps", comparison: "Comparison", faq: "Questions", form: "Form", cta: "Closing action", legal: "Legal text" };
 
-function Fields({ v }: { v: V }) {
+export const STUDIO_NAME = { ads: "Ads studio", posts: "Social post studio", pages: "Landing page studio" } as const;
+
+export function Fields({ v, bare }: { v: V; bare?: boolean }) {
   const { state, send, can } = useWorkspace();
   const off = !can("edit");
   const save = (path: (string | number)[]) => (value: string) => void send({ type: "variant.edit", variantId: v.id, path, value }, "Saved. This version needs approval.");
@@ -149,7 +151,7 @@ function Fields({ v }: { v: V }) {
       {PAGE_FIELDS.map(([k, n]) => b.data[k] !== undefined && <SaveField key={k} label={n} value={b.data[k]!} rows={k === "subhead" || k === "text" ? 4 : undefined} disabled={off || b.locked} onSave={save(["blocks", b.id, k])} />)}
       {b.data.items?.map((it, i) => <div className="item" key={i}><SaveField label={`Item ${i + 1}`} value={it.title} disabled={off || b.locked} onSave={save(["blocks", b.id, "items", i, "title"])} /><SaveField label="Text" rows={2} value={it.text} disabled={off || b.locked} onSave={save(["blocks", b.id, "items", i, "text"])} /></div>)}
     </details>)}</>;
-  const disclosure = "disclosure" in c && <fieldset className="disclose" disabled={off}><legend>Disclosure</legend>{(["ai", "commercial"] as const).map((k) => <Select key={k} label={k === "ai" ? "Made with AI" : "Commercial content"} value={String(c.disclosure[k])} onChange={(e) => { if (e.target.value !== "null") void send({ type: "variant.edit", variantId: v.id, path: ["disclosure", k], value: e.target.value === "true" }); }}><option value="null">Choose one</option><option value="true">Yes, declare it</option><option value="false">No</option></Select>)}</fieldset>;
+  const disclosure = !bare && <Disclosure v={v} />;
   if (c.type === "ad")
     return <>{Object.entries(c.fields).map(([k, val]) => Array.isArray(val) ? val.map((x, i) => <SaveField key={k + i} label={`${rule(k)?.label ?? k} ${i + 1}`} value={x} disabled={off} hint={count(k, x)} onSave={save(["fields", k, i])} />) : <SaveField key={k} label={rule(k)?.label ?? k} rows={val.length > 60 ? 4 : undefined} value={val} disabled={off} hint={count(k, val)} onSave={save(["fields", k])} />)}</>;
   if (c.type === "video_script")
@@ -157,49 +159,59 @@ function Fields({ v }: { v: V }) {
   return <>{c.title !== undefined && <SaveField label="Title" value={c.title} disabled={off} hint={count("title", c.title)} onSave={save(["title"])} />}<SaveField label="Caption" rows={8} value={c.caption} disabled={off} hint={count("caption", c.caption)} onSave={save(["caption"])} />{c.slides?.map((s, i) => <SaveField key={i} label={`Slide ${i + 1}`} value={s} disabled={off} onSave={save(["slides", i])} />)}{disclosure}</>;
 }
 
-function Inspector({ v, onReject }: { v: V; onReject: () => void }) {
+export function Disclosure({ v }: { v: V }) {
+  const { send, can } = useWorkspace();
+  const c = v.content;
+  if (!("disclosure" in c)) return null;
+  return <fieldset className="disclose" disabled={!can("edit")}><legend>Disclosure</legend>{(["ai", "commercial"] as const).map((k) => <Select key={k} label={k === "ai" ? "Made with AI" : "Commercial content"} value={String(c.disclosure[k])} onChange={(e) => { if (e.target.value !== "null") void send({ type: "variant.edit", variantId: v.id, path: ["disclosure", k], value: e.target.value === "true" }); }}><option value="null">Choose one</option><option value="true">Yes, declare it</option><option value="false">No</option></Select>)}</fieldset>;
+}
+
+/** Status, problems and every decision a person can take on one output. The approval queue and the studios share it. */
+export function Decide({ v }: { v: V }) {
   const { state, send, can, brand, link } = useWorkspace();
-  const [reply, setReply] = useState("");
+  const [rejecting, setRejecting] = useState(false);
   const approval = approvalOf(state, v);
   const stops = publishBlockers(state, v);
   const reg = brand.adApproval;
   const hasNumber = v.regulatoryRef?.contentHash === v.contentHash;
-  return (
-    <aside className="inspector" aria-label={`${CHANNEL_NAME[v.channel]} details`}>
-      <header><h2>{CHANNEL_NAME[v.channel]}</h2><StatusTag status={v.status} blocked={isBlocked(v)} /></header>
-      {v.issues.length > 0 && <ul className="issues">{v.issues.map((i, n) => <li key={n} className={i.severity}>{i.message}</li>)}</ul>}
-      {v.status === "needs_review" && can("approve") && <div className="actions"><Button kind="main" disabled={isBlocked(v)} onClick={() => void send({ type: "variant.approve", items: [{ variantId: v.id, contentHash: v.contentHash }] }, "Approved.")}>Approve this version</Button><Button onClick={onReject}>Reject</Button></div>}
-      {v.status === "needs_review" && !can("approve") && <p className="note">Waiting for the client. Your role can edit this but not approve it.</p>}
-      {approval && <p className="note">{approval.decision === "approved" ? "Approved" : "Rejected"} by {approval.userName}, {ago(approval.at)}{approval.note && `: ${approval.note}`}. Version {v.version}, <code>{v.contentHash.slice(0, 10)}</code></p>}
-      {reg.required && approval?.decision === "approved" && (hasNumber ? <p className="note">Advertising approval: {v.regulatoryRef!.value}</p> : can("edit") || can("publish") ? <form className="inline" onSubmit={(e) => { e.preventDefault(); void send({ type: "variant.regulatory", variantId: v.id, value: String(new FormData(e.currentTarget).get("ref")) }, "Number saved for this version."); }}><Input label={`${reg.label} number`} name="ref" placeholder="KKLIU 1234/2026" required hint={reg.why} /><Button type="submit">Save</Button></form> : null)}
-      {v.status === "approved" && v.content.type === "page" && can("publish") && <><Button kind="main" disabled={stops.length > 0} onClick={() => void send({ type: "page.publish", variantId: v.id }, "The page is live.")}>Publish the page</Button>{stops.length > 0 && <p className="note">{stops.join(" ")}</p>}</>}
-      {v.status === "live" && <a className="btn" href={link("publish")}>See it in Publish</a>}
-      {v.hypothesis && <p className="why"><b>Why this angle</b>{v.hypothesis}</p>}
-      <Fields v={v} />
-      {can("edit") && <form className="chat" onSubmit={async (e) => { e.preventDefault(); const f = e.currentTarget; const text = String(new FormData(f).get("t")); f.reset(); setReply((await send<{ reply: string }>({ type: "variant.chat", variantId: v.id, text }))?.reply ?? ""); }}><Input label="Ask for a change" name="t" placeholder="Make it shorter" required /><Button type="submit">Send</Button>{reply && <p role="status">{reply}</p>}</form>}
-      <details><summary>Comments{v.comments.length > 0 && ` (${v.comments.length})`}</summary><ul className="list">{v.comments.map((c, i) => <li key={i}><b>{c.text}</b><span>{c.by}, {ago(c.at)}</span></li>)}</ul><form className="inline" onSubmit={(e) => { e.preventDefault(); const f = e.currentTarget; const text = String(new FormData(f).get("t")); f.reset(); void send({ type: "variant.comment", variantId: v.id, text }); }}><Input label="Add a comment" name="t" required /><Button type="submit">Add</Button></form></details>
-      <details><summary>Version history</summary><ul className="list"><li><b>Version {v.version}, current</b><span>{ago(v.updatedAt)}</span></li>{[...v.history].reverse().map((h) => <li key={h.version} className="row"><div><b>Version {h.version}</b><span>Replaced by {h.by}, {ago(h.at)}</span></div>{can("edit") && <Button kind="quiet" onClick={() => void send({ type: "variant.restore", variantId: v.id, version: h.version }, `Version ${h.version} is back as a new version.`)}>Restore</Button>}</li>)}</ul></details>
-    </aside>
-  );
-}
-
-export function BasePage() {
-  const { state, brand, send, can } = useWorkspace();
-  const base = Object.values(state.base_page)[0]!;
-  const edit = can("edit");
-  const using = Object.values(state.variant).filter((v) => v.content.type === "page" && live(v)).length;
+  const step = stepOf(state, v);
+  const mine = [{ variantId: v.id, contentHash: v.contentHash }];
+  const slot = state.post_slot[v.id];
   return (
     <>
-      <Head title={base.name} sub={`The original page. A change here reaches all ${using} variants. Live pages change when you publish them again.`} />
-      <div className="studio">
-        <div className="stage"><div className="device desktop"><div className="frame" tabIndex={0} role="group" aria-label="Page preview"><LandingPage brandName={brand.name} theme={brand.theme} headingFont={brand.headingFont} blocks={base.blocks} /></div></div></div>
-        <aside className="inspector" aria-label="Blocks"><header><h2>Blocks</h2></header>
-          {base.blocks.map((b, i) => <details key={b.id}><summary>{BLOCK_NAME[b.type]}{b.locked && <Tag>Locked</Tag>}</summary>
-            {edit && <div className="actions"><Button disabled={i === 0} onClick={() => void send({ type: "base.move", basePageId: base.id, blockId: b.id, by: -1 })}>Move up</Button><Button disabled={i === base.blocks.length - 1} onClick={() => void send({ type: "base.move", basePageId: base.id, blockId: b.id, by: 1 })}>Move down</Button><Button kind="quiet" onClick={() => void send({ type: "base.lock", basePageId: base.id, blockId: b.id, locked: !b.locked })}>{b.locked ? "Unlock" : "Lock"}</Button></div>}
-            {PAGE_FIELDS.map(([k, n]) => b.data[k] !== undefined && <SaveField key={k} label={n} value={b.data[k]!} rows={k === "subhead" || k === "text" ? 3 : undefined} disabled={!edit} onSave={(value) => void send({ type: "base.edit", basePageId: base.id, blockId: b.id, data: { [k]: value } }, "Saved on the original page.")} />)}
-          </details>)}
-        </aside>
-      </div>
+      <header><h2>{CHANNEL_NAME[v.channel]}</h2><StatusTag status={v.status} blocked={isBlocked(v)} /></header>
+      {v.issues.length > 0 && <ul className="issues">{v.issues.map((i, n) => <li key={n} className={i.severity}>{i.message}</li>)}</ul>}
+      {isChecked(v) && <p className="note">Checked by {v.checked!.by}, {ago(v.checked!.at)}.</p>}
+      {step === "check" && (can("edit") ? <div className="actions"><Button kind="main" onClick={async () => { await send({ type: "workflow.check", items: mine }, "Checked. It can be approved now."); }}>Pass the internal check</Button></div> : <p className="note">The team checks this before it can be approved.</p>)}
+      {v.status === "needs_review" && can("approve") && <div className="actions">{step !== "check" && <Button kind="main" disabled={isBlocked(v)} onClick={() => void send({ type: "variant.approve", items: mine }, "Approved.")}>Approve this version</Button>}<Button onClick={() => setRejecting(true)}>Reject</Button></div>}
+      {step === "approve" && !can("approve") && <p className="note">Waiting for the client. Your role can edit this but not approve it.</p>}
+      {approval && <p className="note">{approval.decision === "approved" ? "Approved" : "Rejected"} by {approval.userName}, {ago(approval.at)}{approval.note && `: ${approval.note}`}. Version {v.version}, <code>{v.contentHash.slice(0, 10)}</code></p>}
+      {reg.required && approval?.decision === "approved" && (hasNumber ? <p className="note">Advertising approval: {v.regulatoryRef!.value}</p> : can("edit") || can("publish") ? <form className="inline" onSubmit={(e) => { e.preventDefault(); void send({ type: "variant.regulatory", variantId: v.id, value: String(new FormData(e.currentTarget).get("ref")) }, "Number saved for this version."); }}><Input label={`${reg.label} number`} name="ref" placeholder={`${reg.label} 1234/2026`} required hint={reg.why} /><Button type="submit">Save</Button></form> : null)}
+      {v.status === "approved" && v.content.type === "page" && can("publish") && <><Button kind="main" disabled={stops.length > 0} onClick={() => void send({ type: "page.publish", variantId: v.id }, "The page is live.")}>Publish the page</Button>{stops.length > 0 && <p className="note">{stops.join(" ")}</p>}</>}
+      {isPost(v.channel) && slot && <p className="note">{slot.status === "published" ? "Posted" : slot.status === "to_post_by_hand" ? "To post by hand" : "Scheduled"}, {when(slot.at)}. <a href={link("calendar")}>Open the calendar</a></p>}
+      {isPost(v.channel) && !slot && v.status === "approved" && can("publish") && (stops.length ? <p className="note">{stops.join(" ")}</p> : <form className="inline" onSubmit={(e) => { e.preventDefault(); void send({ type: "post.schedule", variantId: v.id, at: `${String(new FormData(e.currentTarget).get("at"))}:00+08:00` }, "Scheduled."); }}><Input label="Post at, Malaysia time" name="at" type="datetime-local" required /><Button type="submit">Schedule</Button></form>)}
+      {isAd(v.channel) && v.status === "approved" && <p className="note">{stops.length ? stops.join(" ") : <>Ready. <a href={link("publish")}>Make the files or push it</a></>}</p>}
+      {v.status === "live" && v.content.type === "page" && <a className="btn" href={link("publish")}>See it in Publish</a>}
+      {rejecting && <Dialog title="Reject with a reason" onClose={() => setRejecting(false)}><form onSubmit={async (e) => { e.preventDefault(); if (await send({ type: "variant.reject", variantId: v.id, reason: String(new FormData(e.currentTarget).get("reason")) }, "Rejected. The maker can see your reason.") !== undefined) setRejecting(false); }}><Area label="What needs to change?" name="reason" required /><Button kind="danger" type="submit">Reject</Button></form></Dialog>}
     </>
+  );
+}
+export function Comments({ v }: { v: V }) {
+  const { send } = useWorkspace();
+  return <details open={v.comments.length > 0}><summary>Comments{v.comments.length > 0 && ` (${v.comments.length})`}</summary><ul className="list">{v.comments.map((c, i) => <li key={i}><b>{c.text}</b><span>{c.by}, {ago(c.at)}</span></li>)}</ul><form className="inline" onSubmit={(e) => { e.preventDefault(); const f = e.currentTarget; const text = String(new FormData(f).get("t")); f.reset(); void send({ type: "variant.comment", variantId: v.id, text }); }}><Input label="Add a comment" name="t" required /><Button type="submit">Add</Button></form></details>;
+}
+/** The panel beside a preview: decisions first, then `children`, then help, comments and history. */
+export function Inspector({ v, children }: { v: V; children: ReactNode }) {
+  const { send, can } = useWorkspace();
+  const [reply, setReply] = useState("");
+  return (
+    <aside className="inspector" aria-label={`${CHANNEL_NAME[v.channel]} details`}>
+      <Decide v={v} />
+      {v.hypothesis && <p className="why"><b>Why this angle</b>{v.hypothesis}</p>}
+      {children}
+      {can("edit") && <form className="chat" onSubmit={async (e) => { e.preventDefault(); const f = e.currentTarget; const text = String(new FormData(f).get("t")); f.reset(); setReply((await send<{ reply: string }>({ type: "variant.chat", variantId: v.id, text }))?.reply ?? ""); }}><Input label="Ask for a change" name="t" placeholder="Make it shorter" required /><Button type="submit">Send</Button>{reply && <p role="status">{reply}</p>}</form>}
+      <Comments v={v} />
+      <details><summary>Version history</summary><ul className="list"><li><b>Version {v.version}, current</b><span>{ago(v.updatedAt)}</span></li>{[...v.history].reverse().map((h) => <li key={h.version} className="row"><div><b>Version {h.version}</b><span>Replaced by {h.by}, {ago(h.at)}</span></div>{can("edit") && <Button kind="quiet" onClick={() => void send({ type: "variant.restore", variantId: v.id, version: h.version }, `Version ${h.version} is back as a new version.`)}>Restore</Button>}</li>)}</ul></details>
+    </aside>
   );
 }

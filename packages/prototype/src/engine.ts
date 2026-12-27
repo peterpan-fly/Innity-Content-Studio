@@ -1,8 +1,9 @@
-import { AppError, contentHash, themeFrom, type Channel, type Permission, type VariantContent } from "@ics/schemas";
-import { CHANNEL_NAME, allText, creditCost, findClaims, findIssues, isAd, isBlocked, mergeBlocks, similarity } from "./checks.ts";
+import { AppError, VariantContent, contentHash, themeFrom, type Channel, type Permission } from "@ics/schemas";
+import { CHANNEL_NAME, allText, asSeen, creditCost, findClaims, findIssues, isAd, isBlocked, mergeBlocks, similarity } from "./checks.ts";
 import type { Command } from "./commands.ts";
 import { compose, matchProduct } from "./compose.ts";
 import { decidePrompts, importAccounts, importAds, importBrief, importPrompts } from "./import.ts";
+import { isChecked, runWork, startTasks, workflowOf } from "./work.ts";
 import type { BlockData, Campaign, Context, Effects, Kind, Records, State } from "./types.ts";
 
 type Unit = Records["unit"];
@@ -11,7 +12,7 @@ type Status = V["status"];
 
 export const KINDS: Kind[] = [
   "brand", "crawl", "evidence", "note", "suggestion", "campaign", "base_page", "unit", "variant", "approval", "published", "run",
-  "post_slot", "connection", "changeset", "export", "result", "visibility", "domain", "review_link", "token", "webhook", "settings",
+  "post_slot", "connection", "changeset", "export", "result", "visibility", "domain", "review_link", "token", "webhook", "settings", "task", "workflow",
 ];
 export const emptyState = () => Object.fromEntries(KINDS.map((k) => [k, {}])) as unknown as State;
 
@@ -77,9 +78,13 @@ export const channelsFor = (unit: Unit | undefined, channels: Channel[]) =>
 export const slotsFor = (c: Channel) => (isAd(c) && c !== "tiktok_ads" ? 3 : 1);
 
 export function refresh(state: State, v: V, now: Date) {
-  v.claims = findClaims(state, v.content);
+  const seen = asSeen(state, v.content);
+  v.claims = findClaims(state, seen);
   v.issues = findIssues(state, v, now);
-  v.contentHash = contentHash({ channel: v.channel, locale: v.locale, content: v.content });
+  // A page is approved as visitors see it, so words that come from the original page count too.
+  const page = v.content.type === "page" ? state.base_page[v.content.basePageId] : undefined;
+  const sections = page && v.content.type === "page" ? mergeBlocks(page, v.content.blocks).map(({ id, type, data }) => ({ id, type, data })) : undefined;
+  v.contentHash = contentHash({ channel: v.channel, locale: v.locale, content: v.content, sections });
 }
 export function makeVariant(state: State, ctx: Pick<Context, "workspaceId" | "newId" | "now">, campaign: Campaign, unit: Unit, channel: Channel, slot: number): V {
   const v = buildVariant(state, ctx, campaign, unit, channel, compose(state, campaign, unit, channel, slot));
@@ -127,9 +132,23 @@ function setPath(target: unknown, path: (string | number)[], value: unknown) {
   at[path.at(-1)!] = value;
 }
 
+/** An edit to the original page changes what every variant shows, so each of them goes back to review. */
+export function baseChanged(state: State, ctx: Context, basePageId: string) {
+  for (const v of Object.values(state.variant)) {
+    if (v.content.type !== "page" || v.content.basePageId !== basePageId || v.status === "archived") continue;
+    const before = v.contentHash;
+    refresh(state, v, ctx.now);
+    if (v.contentHash === before) continue;
+    v.regulatoryRef = undefined;
+    v.updatedAt = ctx.now.toISOString();
+    if (v.status === "approved" || v.status === "live" || v.status === "paused") moveTo(v, "needs_review");
+  }
+}
+
 export function editContent(state: State, ctx: Context, v: V, change: (c: VariantContent) => VariantContent) {
   const next = change(structuredClone(v.content));
   if (contentHash(next) === contentHash(v.content)) return;
+  if (!VariantContent.safeParse(next).success) throw new AppError("invalid", "That value doesn't fit this field.");
   v.history.push({ version: v.version, at: v.updatedAt, by: ctx.actor.name, content: v.content });
   v.content = next;
   v.version++;
@@ -152,6 +171,7 @@ const NEEDS: Partial<Record<Command["type"], Permission>> = {
   "variant.comment": "view", "page.publish": "publish", "page.unpublish": "publish", "page.rollback": "publish",
   "push.apply": "publish", "post.schedule": "publish", "post.mark": "publish", "domain.add": "admin", "domain.verify": "admin",
   "connection.set": "admin", "settings.update": "admin", "brand.regulated": "admin", "token.create": "admin", "token.revoke": "admin", "webhook.add": "admin",
+  "workflow.update": "admin",
 };
 export const permissionFor = (type: Command["type"]): Permission => NEEDS[type] ?? "edit";
 
@@ -323,6 +343,7 @@ export function run(before: State, cmd: Command, ctx: Context): { state: State; 
       const c = get(state.campaign, cmd.campaignId, "campaign");
       if (!c.plan.units.length) throw new AppError("conflict", "Choose at least one signal first.");
       c.plan.accepted = true;
+      startTasks(state, c.plan.units, ctx.now);
       log("plan.accepted", `${c.name}: ${planCost(state, c).outputs} outputs`);
       break;
     }
@@ -409,7 +430,7 @@ export function run(before: State, cmd: Command, ctx: Context): { state: State; 
       const swap = (value: unknown): unknown =>
         typeof value === "string" ? value.split(cmd.find).join(cmd.replace)
           : Array.isArray(value) ? value.map(swap)
-          : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([k, x]) => [k, ["slug", "basePageId", "type", "format", "destination", "purpose", "indexing"].includes(k) ? x : swap(x)])) : value;
+          : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([k, x]) => [k, ["slug", "basePageId", "type", "format", "destination", "purpose", "indexing", "background", "layout"].includes(k) ? x : swap(x)])) : value;
       for (const id of cmd.variantIds) {
         const v = get(state.variant, id, "variant");
         editContent(state, ctx, v, (c) => swap(c) as VariantContent);
@@ -442,6 +463,7 @@ export function run(before: State, cmd: Command, ctx: Context): { state: State; 
         if (v.contentHash !== hash) skipped.push({ variantId, reason: "It changed after you opened it." });
         else if (isBlocked(v)) skipped.push({ variantId, reason: v.issues.find((i) => i.severity === "block")!.message });
         else if (v.status !== "needs_review") skipped.push({ variantId, reason: `It is ${v.status.replace("_", " ")}.` });
+        else if (workflowOf(state).internalCheck && !isChecked(v)) skipped.push({ variantId, reason: "It hasn't had its internal check yet." });
         else {
           const id = ctx.newId("a");
           state.approval[id] = { id, variantId, contentHash: hash, userId: ctx.actor.id!, userName: ctx.actor.name, decision: "approved", at };
@@ -479,6 +501,7 @@ export function run(before: State, cmd: Command, ctx: Context): { state: State; 
       const block = page.blocks.find((b) => b.id === cmd.blockId);
       if (!block) throw new AppError("not_found", "That block no longer exists.");
       Object.assign(block.data, cmd.data);
+      baseChanged(state, ctx, page.id);
       log("base_page.edited", block.type);
       break;
     }
@@ -488,12 +511,14 @@ export function run(before: State, cmd: Command, ctx: Context): { state: State; 
       const j = i + cmd.by;
       if (i < 0 || j < 0 || j >= page.blocks.length) break;
       [page.blocks[i], page.blocks[j]] = [page.blocks[j]!, page.blocks[i]!];
+      baseChanged(state, ctx, page.id);
       log("base_page.reordered", page.blocks[j]!.type);
       break;
     }
     case "base.lock": {
       const block = get(state.base_page, cmd.basePageId, "base page").blocks.find((b) => b.id === cmd.blockId);
       if (block) block.locked = cmd.locked;
+      baseChanged(state, ctx, cmd.basePageId);
       log(cmd.locked ? "base_page.locked" : "base_page.unlocked", block?.type ?? "");
       break;
     }
@@ -685,6 +710,8 @@ export function run(before: State, cmd: Command, ctx: Context): { state: State; 
       log("webhook.added", cmd.url);
       break;
     }
+    default:
+      result = runWork(state, cmd, ctx, effects, log);
   }
   return { state, effects, result };
 }

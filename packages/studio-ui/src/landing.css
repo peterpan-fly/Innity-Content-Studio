@@ -8,7 +8,7 @@
 .lp .lp-hero{background:var(--main);color:var(--on);display:grid;gap:20px;align-items:center;padding-top:12px}
 .lp-hero h1{font-size:clamp(32px,6.4cqw,62px);font-weight:700}
 .lp-hero p{font-size:clamp(16px,1.9cqw,20px);margin-top:16px;max-width:34em}
-.lp-hero small{display:block;margin-top:12px;font-size:13px}
+.lp-hero small{color:inherit;display:block;margin-top:12px;font-size:13px}
 .lp-btn{display:inline-block;margin-top:22px;padding:13px 24px;background:var(--deep);color:#fff;border-radius:99px;font-weight:650}
 .lp .art{width:100%;max-width:300px;justify-self:center;display:block}
 .lp-benefits ul,.lp-proof ul,.lp-steps ol,.lp-comparison ul{list-style:none;display:grid;gap:22px;margin-top:22px}

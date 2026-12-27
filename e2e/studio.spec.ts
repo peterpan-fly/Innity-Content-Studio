@@ -7,7 +7,7 @@ async function signInAs(page: Page, name: string) {
   await page.goto("/sign-in");
   await page.getByRole("button", { name: new RegExp(`^${name}`) }).click();
   await expect(page).toHaveURL("/");
-  await expect(page.getByRole("link", { name: "All brands" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Admin dashboard" })).toBeVisible();
 }
 const send = (page: Page, workspace: string, cmd: object, headers: Record<string, string> = {}) =>
   page.request.post(`/v1/workspaces/${workspaceIdOf(workspace)}/commands`, { data: cmd, headers: { origin: "http://localhost:3100", "idempotency-key": crypto.randomUUID(), ...headers } });
@@ -22,7 +22,7 @@ test("nobody reaches anything before signing in", async ({ page }) => {
 test("M0 exit: a client sees only their own brand", async ({ page }) => {
   await signInAs(page, "Kumar Raj");
   const brands = page.locator("#brand-switch");
-  await expect(brands.getByRole("option")).toHaveText(["Choose a brand", "Iroro"]);
+  await expect(brands.getByRole("option")).toHaveText(["All brands", "Iroro"]);
   await page.goto("/#flavettes-overview");
   await expect(page.getByRole("heading", { name: "That brand wasn't found" })).toBeVisible();
   const hidden = await page.request.get(`/v1/workspaces/${workspaceIdOf("flavettes")}`);
@@ -79,6 +79,29 @@ test("signals become a plan, the worker makes the content, and an edited page go
   await visitor.close();
 });
 
+test("each studio edits in place, saves, and sends the output back to review", async ({ page }) => {
+  await signInAs(page, "Kumar Raj");
+  const state = async () => (await (await page.request.get(`/v1/workspaces/${workspaceIdOf("iroro")}`)).json()).state as { variant: Record<string, { id: string; channel: string; status: string; version: number; content: Record<string, unknown> }> };
+  const pick = async (channel: string) => Object.values((await state()).variant).find((v) => v.channel === channel && v.status !== "archived")!;
+  const edits = [["ads", "meta_ads", "Headline"], ["posts", "instagram", "Caption"], ["pages", "landing_page", "Headline, "]] as const;
+  for (const [studio, channel, label] of edits) {
+    const before = await pick(channel);
+    await page.goto(`/#iroro-${studio}-${before.id}`);
+    const text = page.locator("main").getByRole("textbox", { name: new RegExp(`^${label}`) }).and(page.locator("[contenteditable]")).first();
+    await text.click();
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.type("Fresh hair every day");
+    await page.locator("main h1").first().click();
+    await expect(page.getByText("Saved. This version needs approval.")).toBeVisible();
+    const after = (await state()).variant[before.id]!;
+    expect(after, studio).toMatchObject({ status: "needs_review", version: before.version + 1 });
+    expect(JSON.stringify(after.content)).toContain("Fresh hair every day");
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Redo", exact: true })).toBeEnabled();
+    expect((await state()).variant[before.id]!.content, studio).toEqual(before.content);
+  }
+});
+
 test("the client approves and Innity's operator can't", async ({ page }) => {
   await signInAs(page, "Aina Rahman");
   await page.goto("/#champs-review");
@@ -106,16 +129,16 @@ test("an invited person makes an account and joins one brand", async ({ page, br
   await guest.getByLabel("Choose a password").fill("a-long-enough-password");
   await guest.getByRole("button", { name: "Create account and join" }).click();
   await expect(guest.getByRole("button", { name: /^New Person/ })).toBeVisible();
-  await expect(guest.locator("#brand-switch").getByRole("option")).toHaveText(["Choose a brand", "Iroro"]);
+  await expect(guest.locator("#brand-switch").getByRole("option")).toHaveText(["All brands", "Iroro"]);
   await guest.goto(link);
   await expect(guest.getByRole("heading", { name: "This invitation can't be used" })).toBeVisible();
   await context.close();
 });
 
-const SCREENS = ["home", "flavettes-overview", "champs-brand", "eyeglo-page", "champs-campaigns-cca", "eyeglo-prompts", "champs-review", "flavettes-pack-ufa4", "iroro-publish", "eyeglo-calendar", "champs-results", "flavettes-connections", "champs-people", "iroro-account"];
+const SCREENS = ["home", "all-approvals", "all-decisions", "all-workflow", "all-operations", "all-manage", "all-ads", "all-posts", "all-pages", "flavettes-approvals-fix", "champs-workflow", "flavettes-operations", "champs-rules", "eyeglo-ads", "eyeglo-posts", "eyeglo-pages", "eyeglo-pages-original", "flavettes-overview", "champs-brand", "eyeglo-page", "champs-campaigns-cca", "eyeglo-prompts", "champs-review", "flavettes-pack-ufa4", "iroro-publish", "eyeglo-calendar", "champs-results", "flavettes-connections", "champs-people", "iroro-account"];
 for (const [label, width] of [["desktop", 1280], ["phone", 390]] as const)
   test(`every screen is accessible and fits on a ${label}`, async ({ page }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(240_000);
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await page.setViewportSize({ width, height: 844 });

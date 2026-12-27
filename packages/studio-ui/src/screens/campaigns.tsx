@@ -42,7 +42,7 @@ export function CampaignScreen({ id }: { id: string }) {
   const edit = can("edit");
   const units = Object.values(state.unit).filter((u) => u.campaignId === id && u.status === "active");
   const tree = units.filter((u) => !u.parentId || !state.unit[u.parentId]).flatMap((u) => [[u, 0] as const, ...units.filter((k) => k.parentId === u.id).flatMap((k) => [[k, 1] as const, ...units.filter((g) => g.parentId === k.id).map((g) => [g, 2] as const)])]);
-  const runs = Object.values(state.run).filter((r) => r.campaignId === id);
+  const runs = Object.values(state.run).filter((r) => r.campaignId === id).sort((a, b) => a.startedAt.localeCompare(b.startedAt));
   const run = runs.find((r) => r.status === "running") ?? runs.at(-1);
   const chosen = channels ?? c.channels;
   const cost = planCost(state, { ...c, channels: chosen });

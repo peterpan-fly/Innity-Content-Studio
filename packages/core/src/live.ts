@@ -1,7 +1,7 @@
 import { plain, type Crawl } from "@ics/crawler";
 import type { Assignment, BrandData, Brief, Draft, MadeBy, PageDraft, Profile } from "@ics/ai";
 import {
-  CHANNEL_NAME, blankState, brandChanged, buildVariant, editContent, findClaims, mergeBlocks, productOf, slugFor, slugify, slotsFor, wordCount,
+  CHANNEL_NAME, baseChanged, blankState, brandChanged, buildVariant, editContent, findClaims, mergeBlocks, productOf, slugFor, slugify, slotsFor, wordCount,
   type Block, type BlockData, type Campaign, type Context, type Product, type Records, type State,
 } from "@ics/prototype";
 import { contentHash, themeFrom, type Channel, type VariantContent } from "@ics/schemas";
@@ -105,6 +105,7 @@ function fillBasePage(state: State, ctx: Context, legalFound: boolean) {
   };
   // A section with nothing true to say is left out rather than filled with placeholder words.
   base.blocks = base.blocks.map((b) => ({ ...b, data: { ...b.data, ...fill[b.type] } })).filter((b) => !b.data.items || b.type === "faq" || b.data.items.length > 0);
+  baseChanged(state, ctx, base.id);
 }
 
 // ---- What the writers are told
