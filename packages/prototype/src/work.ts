@@ -1,6 +1,7 @@
 import type { Issue } from "@ics/schemas";
 import { AppError, type Channel, type VariantContent } from "@ics/schemas";
 import { specs, type Spec } from "@ics/platform-specs";
+import { needsNumber } from "./approval.ts";
 import { CHANNEL_NAME, creditCost, isAd, isBlocked } from "./checks.ts";
 import type { Command } from "./commands.ts";
 import { baseChanged, channelsFor, editContent, isApproved, moveTo, publishBlockers, refresh, slotsFor } from "./engine.ts";
@@ -14,7 +15,6 @@ export type Step = (typeof STEPS)[number];
 
 export const workflowOf = (state: State): Workflow => state.workflow.workflow ?? { id: "workflow", internalCheck: false, ownerId: null, dueDays: null };
 export const isChecked = (v: V) => v.checked?.contentHash === v.contentHash;
-export const needsNumber = (state: State, v: V) => state.brand.brand!.adApproval.required && v.regulatoryRef?.contentHash !== v.contentHash;
 
 export function stepOf(state: State, v: V): Step | null {
   switch (v.status) {

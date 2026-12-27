@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
+import { APPROVAL_RULES, DEFAULT_POLICY, type ApprovalRules } from "@ics/schemas";
 import { specs } from "@ics/platform-specs";
-import { BRANDS, PEOPLE, findClaims, findIssues, lift, mergeBlocks, planCost, publishBlockers, run, seedWorkspace, slotsFor, textFields, wordCount, type Command, type Context, type State } from "./index.ts";
+import { BRANDS, PEOPLE, findClaims, findIssues, lift, mergeBlocks, needsNumber, planCost, productOf, publishBlockers, run, seedWorkspace, slotsFor, textFields, wordCount, type Command, type Context, type State } from "./index.ts";
 
 const now = new Date("2026-12-27T04:00:00Z");
 const seed = (slug: string) => seedWorkspace(BRANDS.find((b) => b.slug === slug)!, now, { approver: PEOPLE[2]!, maker: "Aina" });
@@ -63,6 +64,42 @@ describe("approval", () => {
     expect(() => go(s, { type: "page.publish", variantId: id })).toThrow(/KKLIU/);
     s = go(s, { type: "variant.regulatory", variantId: id, value: "KKLIU 0001/2026" }).state;
     expect(go(s, { type: "page.publish", variantId: id }).state.variant[id]!.status).toBe("live");
+  });
+  test("a brand in any other industry never hears about advertising numbers", () => {
+    const s = seed("iroro");
+    const page = waiting(s, "landing_page");
+    for (const kind of [undefined, "supplement", "cosmetic"] as const) {
+      productOf(s, s.unit[page.signalUnitId]!).kind = kind;
+      expect(needsNumber(s, page)).toBe(false);
+    }
+  });
+  test("a health-looking website waits for a person's answer, and either answer settles it", () => {
+    const s = seed("iroro");
+    const page = waiting(s, "landing_page");
+    const ready = approve(s, page.id).state;
+    ready.brand.brand!.adApproval.asked = true;
+    expect(publishBlockers(ready, ready.variant[page.id]!)[0]).toMatch(/needs to say/);
+    expect(publishBlockers(go(ready, { type: "brand.regulated", required: false }).state, ready.variant[page.id]!)).toEqual([]);
+    const yes = go(ready, { type: "brand.regulated", required: true }).state;
+    expect(yes.brand.brand!.adApproval).toMatchObject({ required: true, asked: false, decided: true });
+  });
+  test("inside a regulated brand, only the kinds in Innity's rules need a number, and a product with no kind does", () => {
+    const s = seed("champs");
+    const page = waiting(s, "landing_page");
+    const product = productOf(s, s.unit[page.signalUnitId]!);
+    const rules = (over: Partial<ApprovalRules>) => { s.policy.policy = { ...DEFAULT_POLICY, approval: { ...APPROVAL_RULES, ...over } }; };
+    expect(needsNumber(s, page)).toBe(true);
+    product.kind = "supplement";
+    expect(needsNumber(s, page)).toBe(true);
+    product.kind = "cosmetic";
+    expect(needsNumber(s, page)).toBe(false);
+    product.kind = undefined;
+    rules({ content: ["ads"] });
+    expect(needsNumber(s, page)).toBe(false);
+    rules({ format: "KKLIU-####" });
+    const done = approve(s, page.id).state;
+    expect(() => go(done, { type: "variant.regulatory", variantId: page.id, value: "KKLIU 0001/2026" })).toThrow(/KKLIU-1234/);
+    expect(go(done, { type: "variant.regulatory", variantId: page.id, value: "KKLIU-0001" }).state.variant[page.id]!.regulatoryRef).toBeDefined();
   });
 });
 

@@ -29,6 +29,13 @@
       "when": 1798341492836,
       "tag": "0003_product_studio",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798348738942,
+      "tag": "0004_settings",
+      "breakpoints": true
     }
   ]
 }

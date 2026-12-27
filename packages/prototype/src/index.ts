@@ -1,3 +1,4 @@
+export * from "./approval.ts";
 export * from "./checks.ts";
 export * from "./commands.ts";
 export * from "./compose.ts";

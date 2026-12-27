@@ -6,6 +6,7 @@ import { schema, type Tx } from "@ics/db";
 import { and, eq } from "drizzle-orm";
 import { LostLease, type Handler, type JobContext } from "@ics/jobs";
 import { CRAWL_CREDITS, SALES_CHANNELS, entryFor, finishRun, finishSend, listingBlockers, listingId, mergeItems, refreshListing, run, slotsFor, usageFor, type Context, type Effects, type Incoming, type State } from "@ics/prototype";
+import { NO_AI, createAiSource } from "./ai-source.ts";
 import { addWritten, applyProfile, assignmentFor, brandData, briefFaults, draftFaults, questionsFor, saveBrief, savedBrief } from "./live.ts";
 import { loadState, lockWorkspace, recordUsage, saveState } from "./state.ts";
 
@@ -16,13 +17,12 @@ export const SYNC = "sync";
 const MOST_PRODUCTS = 5000;
 
 export interface JobServices {
-  /** null when no AI service is set up. Demo clients never use it. */
+  /** The AI service from the server's own settings, used while none is saved on the Settings screen. */
   model: Model | null;
   crawl?: CrawlOptions;
   storeSecret?: string | null;
   stores?: ConnectorOptions;
 }
-const NOT_SET_UP = "No AI service is set up on this server. An administrator needs to add one in the server settings.";
 const wordsFor = (e: unknown) => {
   if (e instanceof ModelError || e instanceof CrawlError) return e.message;
   console.error("job:", e);
@@ -31,6 +31,7 @@ const wordsFor = (e: unknown) => {
 
 /** Background work. Each step commits on its own, so a restart carries on where it stopped. */
 export function createJobHandlers(services: JobServices): Record<string, Handler> {
+  const ai = createAiSource({ model: services.model, secret: services.storeSecret, allowPrivate: services.crawl?.allowPrivate });
   const contextFor = (job: JobContext["job"], slug: string, live: boolean): Context => ({
     workspaceId: job.workspaceId, slug, now: new Date(), creditsLeft: 0, suspended: false, needsVerifiedDomain: false, live,
     newId: (p) => `${p}${randomUUID().replaceAll("-", "").slice(0, 12)}`, actor: { id: null, name: "Content Studio", permissions: ["edit"] },
@@ -74,11 +75,12 @@ export function createJobHandlers(services: JobServices): Record<string, Handler
       const update = (fn: (c: State["crawl"][string]) => void) => ctx.tx((tx) => change(tx, workspaceId, (s) => { const c = s.crawl[crawlId]; if (c) fn(c); }));
       try {
         return await ctx.keepAlive(async () => {
-          if (!services.model) throw new ModelError("setup", NOT_SET_UP);
+          const model = await ctx.tx((tx) => ai.forWorker(tx));
+          if (!model) throw new ModelError("setup", NO_AI);
           const site = await crawl(website, { ...services.crawl, onPage: (n) => (n % 5 === 1 ? update((c) => { c.pages = n; }) : undefined) });
           if (site.pages.reduce((n, p) => n + p.text.length, 0) < 200) throw new CrawlError("The website shows almost no words until its scripts run, and this reader doesn't run scripts yet. Add evidence by hand for now.");
           await update((c) => Object.assign(c, { pages: site.pages.length, stage: "understanding" }));
-          const { profile, read, made } = await analyseSite(services.model, { name, website: site.website }, site.pages);
+          const { profile, read, made } = await analyseSite(model, { name, website: site.website }, site.pages);
           return ctx.step("save", (tx) => change(tx, workspaceId, (state, note) => {
             const found = { ...applyProfile(state, contextFor(ctx.job, slug, true), site, profile), unread: site.pages.length - read };
             const c = state.crawl[crawlId];
@@ -173,11 +175,11 @@ export function createJobHandlers(services: JobServices): Record<string, Handler
   /** Writes a run with a real model: a few outputs at a time, each saved as soon as it is ready. */
   async function writeForReal(runId: string, slug: string, ctx: JobContext) {
     const { workspaceId } = ctx.job;
-    const { model } = services;
+    const model = await ctx.tx((tx) => ai.forWorker(tx));
     const start = await ctx.tx((tx) => loadState(tx, workspaceId));
     const queue = (start.run[runId]?.items ?? []).filter((i) => i.status === "queued");
     const briefs = new Map<string, Promise<Brief>>();
-    let setup: ModelError | null = model ? null : new ModelError("setup", NOT_SET_UP);
+    let setup: ModelError | null = model ? null : new ModelError("setup", NO_AI);
 
     const makeOne = async ({ unitId, channel }: (typeof queue)[number]) => {
       const finish = (fn: (state: State, note: Pick<Effects, "audit" | "usage">, item: (typeof queue)[number]) => void) =>

@@ -89,6 +89,16 @@ describe("listings and approval", () => {
     t.go({ type: "listing.regulatory", id: t.listing(id).id, value: "KKLIU 1234/2026" });
     expect(listingStage(t.state, t.listing(id))).toBe("ready");
   });
+  test("a snack in the same shop needs neither number", () => {
+    const t = setup(true);
+    const id = t.add();
+    t.go({ type: "listing.make", ids: [id], channels: ["google_merchant"] });
+    expect(listingStage(t.state, t.listing(id))).toBe("fix");
+    t.go({ type: "product.kind", ids: [id], kind: "food" });
+    expect(listingStage(t.state, t.listing(id))).toBe("review");
+    t.approve(id);
+    expect(listingStage(t.state, t.listing(id))).toBe("ready");
+  });
 });
 
 describe("feeds and files", () => {

@@ -292,7 +292,7 @@ export function Rules() {
     { name: "Make and fix", who: "Anyone who can edit. An output with a blocking problem can't move on.", on: true },
     { name: "Internal check", who: "Anyone who can edit passes the content before the client sees it as ready. An edit undoes it.", on: w.internalCheck },
     { name: "Approve", who: `The client's approvers${data.account.assignments.some((a) => a.canApprove) ? ", and Innity people the client has allowed" : ""}. An edit undoes it.`, on: true },
-    { name: `${reg.label} number`, who: "Recorded on the approved version before it can go out.", on: reg.required },
+    ...(reg.required ? [{ name: `${reg.label} number`, who: "Recorded on the approved version before it can go out, for the kinds of product that need one.", on: true }] : []),
     { name: "Send out", who: "Anyone who can publish. Ads wait until their landing page is live.", on: true },
   ];
   return (

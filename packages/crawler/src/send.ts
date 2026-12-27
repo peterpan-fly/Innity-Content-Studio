@@ -16,14 +16,14 @@ export async function safeSend(address: string, req: Outgoing, over: Partial<Fet
   const limits = { ...FETCH_LIMITS, timeoutMs: 25_000, maxBytes: 8_000_000, ...over };
   const url = new URL(address);
   const local = checkUrl(url, limits);
-  if (!local && url.protocol !== "https:") throw new CrawlError("A store address must start with https://.");
+  if (!local && url.protocol !== "https:") throw new CrawlError("An address that gets keys must start with https://.");
   const signal = AbortSignal.timeout(limits.timeoutMs);
   return new Promise((resolve, reject) => {
     const fail = (e: Error) => reject(signal.aborted ? new CrawlError(`${url.hostname} took too long to answer.`) : e instanceof CrawlError ? e : new CrawlError(`${url.hostname} couldn't be reached.`));
     const body = req.body === undefined ? undefined : Buffer.from(req.body);
     const out = (local && url.protocol === "http:" ? http : https).request(url, { method: req.method, signal, lookup: local ? undefined : publicLookup, agent: false, headers: { "user-agent": USER_AGENT, accept: "application/json", ...req.headers, ...(body && { "content-length": String(body.length) }) } }, (res) => {
       const status = res.statusCode ?? 0;
-      if (status >= 300 && status < 400) { res.destroy(); return reject(new CrawlError(`${url.hostname} sends this request to another address. Use the store's main address.`)); }
+      if (status >= 300 && status < 400) { res.destroy(); return reject(new CrawlError(`${url.hostname} sends this request to another address. Use its main address.`)); }
       const parts: Buffer[] = [];
       let size = 0;
       res.on("data", (p: Buffer) => {

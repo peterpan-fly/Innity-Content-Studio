@@ -58,7 +58,8 @@ export function applyProfile(state: State, ctx: Context, site: Crawl, profile: P
   const props = profile.valueProps.map((v) => v.trim().slice(0, 200)).filter(proven);
   if (open("valueProps") && props.length) brand.valueProps = props.slice(0, 12);
   if (open("competitors")) brand.competitors = [...new Set([...brand.competitors, ...profile.competitors.map((c) => c.trim().slice(0, 200)).filter((c) => c && pages.some((p) => p.text.includes(normal(c))))])].slice(0, 40);
-  if (profile.sellsRegulatedHealthProducts) brand.adApproval.required = true;
+  // Asks a person rather than deciding. An answer already given is never asked again.
+  if (profile.sellsRegulatedHealthProducts && !brand.adApproval.required && !brand.adApproval.decided) brand.adApproval.asked = true;
 
   const products = profile.products.slice(0, 8).filter((p) => p.name.trim()).map((p, i, all): Product => {
     const name = p.name.trim().slice(0, 80);
@@ -67,6 +68,7 @@ export function applyProfile(state: State, ctx: Context, site: Crawl, profile: P
     const description = proven(p.description) ? p.description.trim() : `${name} from ${brand.name}.`;
     const angles = p.angles.filter((a) => proven(`${a.label} ${a.line}`));
     return {
+      ...(old?.kind && { kind: old.kind }),
       id: old?.id ?? (all.slice(0, i).some((q) => slugify(q.name) === id) ? `${id}-${i + 1}` : id), name, description,
       keywords: [...new Set([name.toLowerCase(), ...p.keywords.map((k) => k.trim().toLowerCase()).filter(Boolean)])].slice(0, 20),
       evidenceIds: [...new Set(p.evidence.flatMap((n) => ids[n] ?? []))],

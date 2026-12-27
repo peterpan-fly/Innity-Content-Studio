@@ -337,6 +337,23 @@ export const storeKey = pgTable(
   (t) => [primaryKey({ columns: [t.workspaceId, t.channel] })],
 );
 
+/** Innity's own settings, one row each. Holds no client data. The app can write a sealed key but never read it back here. */
+export const platformSetting = pgTable("platform_setting", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").notNull(),
+  sealed: text("sealed"),
+  updatedBy: text("updated_by").notNull(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});
+/** Who changed which setting. Rows are never changed or removed. */
+export const platformLog = pgTable("platform_log", {
+  id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+  actorUserId: uuid("actor_user_id").notNull().references(() => user.id),
+  actorLabel: text("actor_label").notNull(),
+  what: text("what").notNull(),
+  createdAt: createdAt(),
+});
+
 /** INV-10: the stored answer to a write, so a repeat returns it instead of writing twice. */
 export const idempotencyRecord = pgTable(
   "idempotency_record",

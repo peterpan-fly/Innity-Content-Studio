@@ -1,4 +1,4 @@
-import type { Channel, Evidence, Issue, Permission, PromptOutcomeType, SignalUnit, Variant } from "@ics/schemas";
+import type { Channel, Evidence, Issue, Permission, Policy, ProductKind, PromptOutcomeType, SignalUnit, Variant } from "@ics/schemas";
 import type { SalesChannel } from "./channels.ts";
 import type { ItemFields } from "./products.ts";
 
@@ -35,6 +35,8 @@ export interface Records {
   sync: Sync;
   task: Task;
   workflow: Workflow;
+  /** Innity's own settings. Filled in on every load and never saved with the workspace. */
+  policy: Policy;
 }
 export type Kind = keyof Records;
 export type State = { [K in Kind]: Record<string, Records[K]> };
@@ -61,6 +63,8 @@ export interface Product {
   steps: { title: string; text: string }[];
   xhs: { title: string; body: string };
   ms: { headline: string; subhead: string; line?: string; offer?: string; page?: Localised };
+  /** Decides whether adverts for it need a KKLIU number, when the client has that rule on. Not set means they do. */
+  kind?: ProductKind;
 }
 /** Page sections written in the reader's language, never machine-swapped word by word. */
 export interface Localised {
@@ -97,7 +101,7 @@ export interface Brand {
   theme: Theme;
   locked: string[];
   /** Advertising that needs a regulator's number before it can go out. */
-  adApproval: { required: boolean; label: string; pattern: string; why: string };
+  adApproval: { required: boolean; label: string; why: string; /** The website looks like it sells health products, and nobody has said yet whether the rule applies. */ asked?: boolean; decided?: boolean };
   history: { version: number; at: string; by: string; change: string }[];
   /** Empty until the website has been read. */
   crawledAt: string;
@@ -299,6 +303,7 @@ export interface Settings {
 export interface Item extends ItemFields {
   id: string;
   status: "active" | "archived";
+  kind?: ProductKind;
   /** Where it first came from. */
   from: string;
   updatedAt: string;

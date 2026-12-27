@@ -1,4 +1,4 @@
-import { AccountCommand, AppError, RESERVED_SLUGS, permissionsFor, type Access, type AuditRow, type WorkspaceRole, type WorkspaceSummary } from "@ics/schemas";
+import { AccountCommand, AppError, DEFAULT_POLICY, NEEDS_ACCEPT, SettingsCommand, aiAddress, describeChange, staysInMalaysia, RESERVED_SLUGS, permissionsFor, type Access, type AuditRow, type WorkspaceRole, type Policy, type SettingsView, type WorkspaceSummary } from "@ics/schemas";
 import { BRANDS, Command, ORGANISATION, PEOPLE, blankState, run, seedWorkspace, type State } from "@ics/prototype";
 import type { StudioApi } from "./api.ts";
 
@@ -14,16 +14,16 @@ interface Ws {
   audit: AuditRow[];
   usage: Record<string, { quantity: number; credits: number }>;
 }
-interface Store { v: number; me: string; ws: Ws[]; n: number }
+interface Store { v: number; me: string; ws: Ws[]; n: number; policy: Policy; chosen: Pick<SettingsView, "ai" | "partners" | "log"> }
 
 const KEY = "ics-prototype-2";
-const VERSION = 4;
+const VERSION = 5;
 const HOUR = 3_600_000;
 
 function fresh(): Store {
   const now = new Date();
   return {
-    v: VERSION, me: PEOPLE[0]!.id, n: 0,
+    v: VERSION, me: PEOPLE[0]!.id, n: 0, policy: DEFAULT_POLICY, chosen: { ai: null, partners: [], log: [] },
     ws: BRANDS.map((b) => {
       const managed = b.mode === "managed";
       const approver = managed ? PEOPLE[2]! : PEOPLE[3]!;
@@ -51,6 +51,9 @@ export function createBrowserApi(onChange: () => void): StudioApi {
   } catch {
     store = fresh();
   }
+  // Innity's rules reach every brand, as they do on the server.
+  const share = () => { for (const w of store.ws) w.state.policy.policy = store.policy; };
+  share();
   const save = () => {
     try { localStorage.setItem(KEY, JSON.stringify(store)); } catch { /* It still works until the page closes. */ }
   };
@@ -112,9 +115,10 @@ export function createBrowserApi(onChange: () => void): StudioApi {
       if (!admin) throw new AppError("not_found", "That wasn't found.");
       const slug = (cmd.brand.toLowerCase().replace(/[^a-z0-9]/g, "") || "client") + ([...RESERVED_SLUGS, ...store.ws.map((w) => w.info.slug)].includes(cmd.brand.toLowerCase().replace(/[^a-z0-9]/g, "")) ? store.n : "");
       const id = newId("ws");
-      store.ws.push({ info: { id, slug, name: cmd.brand, organisationId: newId("org"), organisation: cmd.organisation, website: cmd.website, serviceMode: cmd.serviceMode, suspended: false, plan: cmd.serviceMode === "managed" ? "contract" : "trial", monthlyCredits: 1000, closingAt: null, writing: "demo" },
-        state: blankState({ id, name: cmd.brand, website: cmd.website }, new Date()), owners: PEOPLE.filter((p) => p.email === cmd.ownerEmail.toLowerCase()).map((p) => p.id), members: {}, assigned: {}, grants: [], usage: {}, audit: [],
-        invites: [{ id: newId("i"), email: cmd.ownerEmail, role: "owner", status: "pending", expiresAt: new Date(Date.now() + 168 * HOUR).toISOString() }] });
+      store.ws.push({ info: { id, slug, name: cmd.brand, organisationId: newId("org"), organisation: cmd.organisation, website: cmd.website, serviceMode: cmd.serviceMode, suspended: false, plan: cmd.serviceMode === "managed" ? "contract" : "trial", monthlyCredits: store.policy.clients.monthlyCredits, closingAt: null, writing: "demo" },
+        state: blankState({ id, name: cmd.brand, website: cmd.website }, new Date(), store.policy.clients), owners: PEOPLE.filter((p) => p.email === cmd.ownerEmail.toLowerCase()).map((p) => p.id), members: {}, assigned: {}, grants: [], usage: {}, audit: [],
+        invites: [{ id: newId("i"), email: cmd.ownerEmail, role: "owner", status: "pending", expiresAt: new Date(Date.now() + store.policy.clients.inviteDays * 24 * HOUR).toISOString() }] });
+      share();
       log(store.ws.at(-1)!, "workspace.created", cmd.brand);
       return { workspaceId: id };
     }
@@ -136,13 +140,15 @@ export function createBrowserApi(onChange: () => void): StudioApi {
       case "delegation.set": w.assigned[cmd.userId] = cmd.canApprove; log(w, cmd.canApprove ? "approval.delegated" : "approval.delegation_ended", person(cmd.userId).name); break;
       case "grant.create": {
         const p = PEOPLE.find((x) => x.email === cmd.staffEmail.toLowerCase() && x.platformRole);
+        const most = store.policy.clients.supportHours;
+        if (cmd.hours > most) throw new AppError("invalid", `Support access can last ${most} ${most === 1 ? "hour" : "hours"} at most.`);
         if (!p) throw new AppError("not_found", "No Innity staff member uses that email address.");
         w.grants.unshift({ id: newId("g"), staffId: p.id, level: cmd.level, reason: cmd.reason, expiresAt: new Date(Date.now() + cmd.hours * HOUR).toISOString(), revokedAt: null });
         log(w, "support.granted", `${cmd.staffEmail}, ${cmd.level}, ${cmd.hours} hours`);
         break;
       }
       case "grant.revoke": w.grants.find((g) => g.id === cmd.grantId)!.revokedAt = new Date().toISOString(); log(w, "support.revoked"); break;
-      case "invite.create": w.invites.unshift({ id: newId("i"), email: cmd.email, role: cmd.role, status: "pending", expiresAt: new Date(Date.now() + 168 * HOUR).toISOString() }); log(w, "invite.sent", `${cmd.email}, ${cmd.role}`); break;
+      case "invite.create": w.invites.unshift({ id: newId("i"), email: cmd.email, role: cmd.role, status: "pending", expiresAt: new Date(Date.now() + store.policy.clients.inviteDays * 24 * HOUR).toISOString() }); log(w, "invite.sent", `${cmd.email}, ${cmd.role}`); break;
       case "invite.revoke": w.invites.find((i) => i.id === cmd.invitationId)!.status = "revoked"; log(w, "invite.revoked"); break;
       case "member.role": w.members[cmd.userId] = cmd.role; log(w, "member.role_changed", `${person(cmd.userId).name}, ${cmd.role}`); break;
       case "member.remove": delete w.members[cmd.userId]; log(w, "member.removed", person(cmd.userId).name); break;
@@ -201,7 +207,39 @@ export function createBrowserApi(onChange: () => void): StudioApi {
       save();
       return r;
     },
+    async settings() {
+      if (me().platformRole !== "platform_admin") throw new AppError("not_found", "That wasn't found.");
+      return structuredClone({ demo: true, canKeepKeys: false, serverAi: null, ...store.chosen, approval: store.policy.approval, clients: store.policy.clients });
+    },
+    async changeSettings(input) {
+      if (me().platformRole !== "platform_admin") throw new AppError("not_found", "That wasn't found.");
+      const parsed = SettingsCommand.safeParse(input);
+      if (!parsed.success) throw new AppError("invalid", parsed.error.issues[0]?.message ?? "That isn't valid.");
+      const cmd = parsed.data;
+      if ("key" in cmd && cmd.key) throw new AppError("invalid", "The demo doesn't take keys.");
+      const saved = { at: new Date().toISOString(), by: me().name };
+      const others = (c: string) => store.chosen.partners.filter((p) => p.channel !== c);
+      switch (cmd.type) {
+        case "ai.models": case "ai.check": throw new AppError("conflict", "The demo never calls an AI service.");
+        case "ai.save": {
+          const { problem, ...address } = aiAddress(cmd);
+          if (problem) throw new AppError("invalid", problem);
+          if (!staysInMalaysia(cmd) && !cmd.acceptAbroad) throw new AppError("invalid", NEEDS_ACCEPT);
+          store.chosen.ai = { provider: cmd.provider, model: cmd.model, place: cmd.place, region: address.region, baseUrl: cmd.baseUrl && address.baseUrl, keyEnd: "", broken: false, ...saved };
+          break;
+        }
+        case "ai.remove": store.chosen.ai = null; break;
+        case "partner.save": store.chosen.partners = [...others(cmd.channel), { channel: cmd.channel, mode: cmd.mode, id: cmd.id, serviceId: cmd.serviceId, keyEnd: "", ...saved }]; break;
+        case "partner.remove": store.chosen.partners = others(cmd.channel); break;
+        case "approval.save": store.policy = { ...store.policy, approval: cmd.rules }; break;
+        case "clients.save": store.policy = { ...store.policy, clients: cmd.defaults }; break;
+      }
+      share();
+      store.chosen.log = [{ ...saved, what: describeChange(cmd) }, ...store.chosen.log].slice(0, 50);
+      save();
+      return { ok: true };
+    },
     async become(id) { store.me = id; save(); },
-    async reset() { store = fresh(); save(); },
+    async reset() { store = fresh(); share(); save(); },
   };
 }

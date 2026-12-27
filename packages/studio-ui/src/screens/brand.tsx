@@ -1,15 +1,17 @@
 import { useState } from "react";
-import type { Evidence } from "@ics/schemas";
-import { isExpired, readingNow } from "@ics/prototype";
+import { CONTENT_KINDS, ContentKind, PRODUCT_KINDS, type Evidence } from "@ics/schemas";
+import { isExpired, policyOf, readingNow } from "@ics/prototype";
 import { useWorkspace } from "../store.tsx";
-import { ago, Area, Button, Check, day, Dialog, Head, Input, Part, SaveField, Select, Table, Tag } from "../ui.tsx";
+import { KindSelect, ago, Area, Button, Check, day, Dialog, Head, Input, Part, SaveField, Select, Table, Tag } from "../ui.tsx";
 
 const lines = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean);
+const CONTENT = ContentKind.options;
 export function Brand() {
   const { state, brand: b, send, can, ws } = useWorkspace();
   const [adding, setAdding] = useState<Partial<Evidence> | null>(null);
   const [looking, setLooking] = useState(false);
   const edit = can("edit");
+  const rules = policyOf(state).approval;
   const demo = ws.writing === "demo";
   const reading = readingNow(state, new Date());
   const last = Object.values(state.crawl).at(-1);
@@ -23,7 +25,7 @@ export function Brand() {
   return (
     <>
       <Head title="Brand brain" sub={<>Version {b.version}. {b.crawledAt ? <>Read from <a href={b.website}>{b.website.replace("https://", "")}</a> {ago(b.crawledAt)}. Everything made from now on uses this.</> : <><a href={b.website}>{b.website.replace("https://", "")}</a> hasn't been read yet, so this is only a starting point.</>}</>}>{edit && <Button kind={b.crawledAt ? undefined : "main"} disabled={Boolean(reading)} onClick={() => void send({ type: "brand.recrawl" }, demo ? "Refreshed the sources. This is a demo client, so nothing was really read." : "Reading the website now. This takes a few minutes.")}>{reading ? "Reading the website…" : b.crawledAt ? "Read the website again" : "Read the website"}</Button>}</Head>
-      {ws.writing === "off" && <p className="note">No AI service is set up on this server yet, so this client's website can't be read and nothing can be written for it. An administrator needs to add one in the server settings.</p>}
+      {ws.writing === "off" && <p className="note">No AI service is set up yet, so this client's website can't be read and nothing can be written for it. An Innity platform admin needs to add one under Manage, Settings.</p>}
       {reading && <p className="note" role="status">{reading.stage === "understanding" ? `Read ${reading.pages} ${reading.pages === 1 ? "page" : "pages"}. Now working out the brand and checking every fact against its page.` : reading.pages ? `Reading the website. ${reading.pages} ${reading.pages === 1 ? "page" : "pages"} so far.` : "Opening the website."}</p>}
       {!reading && last?.status === "failed" && <p className="note" role="status">The last reading didn't work. {last.error}</p>}
       {!reading && last?.status === "running" && <p className="note" role="status">The last reading stopped before it finished. Read the website again.</p>}
@@ -34,6 +36,7 @@ export function Brand() {
         {b.logoUrl && <div><small>Logo</small><img src={b.logoUrl} alt={`${b.name} logo`} referrerPolicy="no-referrer" style={{ maxHeight: 40, maxWidth: 160 }} /></div>}
         {edit && <div className="actions"><Button disabled={b.locked.includes("look")} onClick={() => setLooking(true)}>Change the look</Button>{lock("look")}</div>}
       </section>
+      {b.adApproval.asked && <Part title={`Do adverts for ${b.name} need a ${b.adApproval.label} number?`} sub={`The website looks like it sells health products. In Malaysia, adverts for medicines, supplements and similar products need approval first. Nothing goes out until somebody answers.`}>{can("admin") ? <div className="actions"><Button kind="main" onClick={() => void send({ type: "brand.regulated", required: true }, "Turned on. Now choose what kind each product is.")}>Yes, ask for numbers</Button><Button onClick={() => void send({ type: "brand.regulated", required: false }, "Saved. No numbers are needed.")}>No, it doesn't</Button></div> : <p>A workspace admin needs to answer this.</p>}</Part>}
       {open.length > 0 && <Part title="Suggested rules" sub="Learned from edits people keep making. Nothing changes until you accept."><ul className="list">{open.map((s) => <li key={s.id} className="row"><div><b>{s.text}</b><span>{s.reason}</span></div>{edit && <div className="actions"><Button onClick={() => void send({ type: "suggestion.decide", id: s.id, accept: true }, "Rule added.")}>Accept</Button><Button kind="quiet" onClick={() => void send({ type: "suggestion.decide", id: s.id, accept: false })}>Dismiss</Button></div>}</li>)}</ul></Part>}
       <div className="cols">
         <Part title="Voice">{field("tagline", "Tagline")}{field("tone", "Tone", 3)}{field("disclaimer", "Legal text on every page", 4)}</Part>
@@ -49,7 +52,12 @@ export function Brand() {
         </Part>
         <Part title="Version history"><ul className="list">{b.history.slice(0, 8).map((h) => <li key={h.version}><b>{h.change}</b><span>Version {h.version}, {h.by}, {ago(h.at)}</span></li>)}</ul></Part>
       </div>
-      <Part title="Advertising approval"><Check checked={b.adApproval.required} disabled={!can("admin")} onChange={() => void send({ type: "brand.regulated", required: !b.adApproval.required }, "Saved.")} label={<><b>Nothing goes out without a {b.adApproval.label} number</b><br /><small>{b.adApproval.why} Only a workspace admin can change this.</small></>} /></Part>
+      <Part title="Advertising approval"><Check checked={b.adApproval.required} disabled={!can("admin")} onChange={() => void send({ type: "brand.regulated", required: !b.adApproval.required }, "Saved.")} label={<><b>Health adverts for this brand need a {b.adApproval.label} number before they go out</b><br /><small>{b.adApproval.why} Only a workspace admin can change this.</small></>} />
+        {b.adApproval.required && <>
+          <h3>Kind of product</h3>
+          <p>Only these kinds need a number: {rules.products.map((k) => PRODUCT_KINDS[k].toLowerCase()).join(", ") || "none"}. A product whose kind isn't set needs one until you choose.</p>
+          <Table head={["Product", "Kind", "Its adverts"]} rows={b.products.map((p) => ({ key: p.id, cells: [<b key="n">{p.name}</b>, <KindSelect key="k" name={p.name} value={p.kind} disabled={!can("admin")} onChange={(kind) => void send({ type: "brand.product_kind", productId: p.id, kind }, "Saved.")} />, p.kind && !rules.products.includes(p.kind) ? "No number needed" : rules.content.length === CONTENT.length ? `Need a ${b.adApproval.label} number` : `Need a ${b.adApproval.label} number, except ${CONTENT.filter((c) => !rules.content.includes(c)).map((c) => CONTENT_KINDS[c].toLowerCase()).join(", ")}`] }))} />
+        </>}</Part>
       {looking && <Dialog title="Change the look" onClose={() => setLooking(false)}>
         <form onSubmit={async (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>; if (await send({ type: "brand.look", main: f.main!, accent: f.accent!, headingFont: f.font! }, "Saved as a new brand version.") !== undefined) setLooking(false); }}>
           <Input label="Main colour" name="main" type="color" defaultValue={b.theme.main} />

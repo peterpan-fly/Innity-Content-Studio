@@ -11,6 +11,7 @@ import { Prompts } from "./screens/prompts.tsx";
 import { Calendar, Publish } from "./screens/publish.tsx";
 import { Results } from "./screens/results.tsx";
 import { Pack, Review, Shared } from "./screens/review.tsx";
+import { Settings } from "./screens/settings.tsx";
 import { StudioScreen } from "./screens/studios.tsx";
 import { StudioProvider, go, href, useStudio } from "./store.tsx";
 import { Button, Dialog, Empty } from "./ui.tsx";
@@ -23,10 +24,10 @@ const TABS: Record<string, [screen: string, name: string, everyBrand: boolean][]
   approvals: [["approvals", "Queue", true], ["review", "By pack", false], ["decisions", "Decisions", true]],
   operations: [["operations", "Status", true], ["publish", "Publish and export", false], ["calendar", "Calendar", false]],
   products: [["products", "Products", true], ["channels", "Sales channels", false]],
-  manage: [["manage", "Clients", true], ["people", "People", false], ["connections", "Connections", false], ["rules", "Workflow rules", false], ["account", "Plan and service", false]],
+  manage: [["manage", "Clients", true], ["settings", "Settings", true], ["people", "People", false], ["connections", "Connections", false], ["rules", "Workflow rules", false], ["account", "Plan and service", false]],
 };
 const PARENT: Record<string, string> = { ...Object.fromEntries(Object.entries(TABS).flatMap(([k, tabs]) => tabs.map(([s]) => [s, k]))), pack: "approvals", shared: "approvals", page: "pages" };
-const EVERY_BRAND = new Set<string>([...[...DASHBOARD, ...STUDIOS].map(([k]) => k), "decisions"]);
+const EVERY_BRAND = new Set<string>([...[...DASHBOARD, ...STUDIOS].map(([k]) => k), "decisions", "settings"]);
 
 export function App({ api, version = 0 }: { api: StudioApi; version?: number }) {
   return <StudioProvider api={api} version={version}><Shell /></StudioProvider>;
@@ -39,7 +40,7 @@ function Shell() {
   const open = session.workspaces.filter((w) => w.access);
   const waiting = boards?.reduce((n, d) => n + Object.values(d.state.variant).filter((v) => ["approve", "check"].includes(stepOf(d.state, v) ?? "")).length + listingsToApprove(d.state).length, 0) ?? 0;
   const section = PARENT[route.screen] ?? route.screen;
-  const tabs = (TABS[section] ?? []).filter(([k, , every]) => (route.ws ? k !== "manage" && (k !== "account" || can("admin")) : every));
+  const tabs = (TABS[section] ?? []).filter(([k, , every]) => (k === "settings" ? !route.ws && session.me.platformRole === "platform_admin" : route.ws ? k !== "manage" && (k !== "account" || can("admin")) : every));
   const links = (items: readonly (readonly [string, string])[]) => items.map(([k, n]) => <a key={k} href={href(route.ws, k === "manage" && route.ws ? "people" : k)} aria-current={section === k ? "page" : undefined}>{n}{k === "approvals" && waiting > 0 && <i>{waiting}</i>}</a>);
   const access = data?.summary.access;
   return (
@@ -74,6 +75,7 @@ function Screen() {
     case "workflow": return <Workflow />;
     case "operations": return <Operations />;
     case "manage": return ws ? <People /> : <Manage />;
+    case "settings": return <Settings />;
     case "products": return <ProductStudio id={id} />;
     case "ads": case "posts": case "pages": return <StudioScreen studio={screen} id={id} />;
   }

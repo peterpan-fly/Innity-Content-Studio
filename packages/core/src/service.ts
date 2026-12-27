@@ -4,15 +4,17 @@ import { ModelError, editContentByChat, toDraft, type Model } from "@ics/ai";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { enterWorkspace, schema, type AppDb, type Tx } from "@ics/db";
 import { enqueue } from "@ics/jobs";
-import { Command, SALES_CHANNELS, SalesChannel, blankState, feedText, run, shopOf, type Context, type Feed, type PublishedPage, type State } from "@ics/prototype";
+import { Command, SALES_CHANNELS, SalesChannel, blankState, feedText, policyOf, run, shopOf, type Context, type Feed, type PublishedPage, type State } from "@ics/prototype";
 import {
   AccountCommand, AppError, RESERVED_SLUGS, contentHash, permissionsFor,
   type Access, type AccessVia, type EffectiveRole, type Me, type Session, type WorkspaceAccount, type WorkspaceSummary,
 } from "@ics/schemas";
+import { NO_AI, createAiSource } from "./ai-source.ts";
 import { inviteToken, readInviteToken } from "./invites.ts";
 import { CRAWL, GENERATE, SYNC } from "./jobs.ts";
 import { applyChat, brandData, chatLabel, draftFaults, pageDraftOf } from "./live.ts";
-import { loadState, lockWorkspace, recordUsage, saveState, usageThisMonth } from "./state.ts";
+import { createSettings } from "./settings.ts";
+import { loadPolicy, loadState, lockWorkspace, recordUsage, saveState, usageThisMonth } from "./state.ts";
 
 const s = schema;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -64,7 +66,7 @@ async function enter(tx: Tx, userId: string, workspaceId: string): Promise<Enter
   return { me, access, workspace: { ...row, closingAt: row.closingAt ? iso(row.closingAt) : null } };
 }
 /** A client that nobody has worked on yet has no rows. Its first command saves this starting point. */
-const started = (state: State, w: Entered["workspace"]) => (state.brand.brand ? state : blankState(w, new Date()));
+const started = (state: State, w: Entered["workspace"]) => (state.brand.brand ? state : { ...blankState(w, new Date(), policyOf(state).clients), policy: state.policy });
 const audit = (tx: Tx, me: Me, workspaceId: string, action: string, detail = "") =>
   tx.insert(s.auditLog).values({ workspaceId, actorUserId: me.id, actorLabel: me.name, actorIsStaff: me.platformRole !== null, action, detail });
 
@@ -72,17 +74,22 @@ export interface CoreOptions {
   db: AppDb;
   inviteSecret: string;
   baseUrl: string;
-  /** The AI service for real clients, or null when none is set up. Demo clients never use it. */
+  /** The AI service from the server's own settings, used while none is saved on the Settings screen. Demo clients never use it. */
   model?: Model | null;
-  /** Encrypts the keys of clients' stores, or null when none is set. Demo clients never use it. */
+  /** What `model` is, for the Settings screen. */
+  serverAi?: { provider: string; model: string } | null;
+  /** Encrypts the keys of clients' stores, the AI service and partner accounts, or null when none is set. */
   storeSecret?: string | null;
   /** For tests only. */
   stores?: ConnectorOptions;
+  allowPrivate?: readonly string[];
 }
 const CHAT_CREDITS = 1;
 const NEEDS_AI = new Set(["brand.recrawl", "plan.generate", "variant.chat"]);
-export function createCore({ db, inviteSecret, baseUrl, model = null, storeSecret = null, stores }: CoreOptions) {
-  const summaryOf = <T extends { demo: boolean }>({ demo, ...w }: T) => ({ ...w, writing: demo ? ("demo" as const) : model ? ("real" as const) : ("off" as const) });
+export function createCore({ db, inviteSecret, baseUrl, model = null, serverAi = null, storeSecret = null, stores, allowPrivate }: CoreOptions) {
+  const ai = createAiSource({ model, secret: storeSecret, allowPrivate });
+  const settings = createSettings({ db, ai, secret: storeSecret, serverAi, allowPrivate, readMe });
+  const summaryOf = <T extends { demo: boolean }>({ demo, ...w }: T, model: Model | null) => ({ ...w, writing: demo ? ("demo" as const) : model ? ("real" as const) : ("off" as const) });
   const linkFor = (id: string) => `${baseUrl}/invite/${inviteToken(inviteSecret, id)}`;
 
   /** INV-10. The answer is saved in the same transaction as the write itself. */
@@ -120,18 +127,19 @@ export function createCore({ db, inviteSecret, baseUrl, model = null, storeSecre
       const ctx = await contextFor(tx, entered);
       if (!ctx.actor.permissions.includes("edit")) throw new AppError("forbidden", "Your role can't do this here.");
       if (ctx.suspended) throw new AppError("forbidden", "This workspace is suspended. Live pages keep serving, and nothing new can be made.");
-      if (!model) throw new AppError("conflict", "No AI service is set up on this server yet. An administrator needs to add one in the server settings.");
+      const model = await ai.forPerson(tx);
+      if (!model) throw new AppError("conflict", NO_AI);
       if (ctx.creditsLeft < CHAT_CREDITS) throw new AppError("limit", "This month's credits are used up. You can still edit by hand.");
-      return { state: await loadState(tx, workspaceId), ctx };
+      return { state: await loadState(tx, workspaceId), ctx, model };
     });
     if (!ready) return null;
-    const { state, ctx } = ready;
+    const { state, ctx, model } = ready;
     const v = state.variant[cmd.variantId];
     const campaign = v && state.campaign[v.campaignId];
     const unit = v && state.unit[v.signalUnitId];
     if (!v || !campaign || !unit) throw new AppError("not_found", "That variant no longer exists.");
     const current = toDraft(v.content, v.content.type === "page" ? pageDraftOf(state, v.content) : undefined);
-    const answer = await editContentByChat(model!, brandData(state), { channel: v.channel, locale: v.locale, offer: campaign.offer, current, request: cmd.text }, (d) => draftFaults(state, ctx, campaign, unit, v.channel, d)).catch((e: unknown) => {
+    const answer = await editContentByChat(model, brandData(state), { channel: v.channel, locale: v.locale, offer: campaign.offer, current, request: cmd.text }, (d) => draftFaults(state, ctx, campaign, unit, v.channel, d)).catch((e: unknown) => {
       if (e instanceof ModelError) throw new AppError("conflict", e.message);
       throw e;
     });
@@ -164,8 +172,9 @@ export function createCore({ db, inviteSecret, baseUrl, model = null, storeSecre
       db.asUser(userId, async (tx) => {
         const me = await readMe(tx, userId);
         const workspaces: WorkspaceSummary[] = [];
+        const model = await ai.forPerson(tx);
         for (const w of await summarySelect(tx).orderBy(s.workspace.createdAt, s.workspace.name))
-          workspaces.push({ ...summaryOf(w), closingAt: w.closingAt ? iso(w.closingAt) : null, access: await readAccess(tx, w.id) });
+          workspaces.push({ ...summaryOf(w, model), closingAt: w.closingAt ? iso(w.closingAt) : null, access: await readAccess(tx, w.id) });
         const admin = me.platformRole === "platform_admin";
         const person = { id: s.user.id, name: s.user.name, email: s.user.email };
         return {
@@ -189,7 +198,7 @@ export function createCore({ db, inviteSecret, baseUrl, model = null, storeSecre
         const log = await tx.select().from(s.auditLog).where(eq(s.auditLog.workspaceId, workspaceId)).orderBy(desc(s.auditLog.createdAt)).limit(200);
         const usage = await usageThisMonth(tx, workspaceId);
         return {
-          summary: { ...summaryOf(workspace), access },
+          summary: { ...summaryOf(workspace, await ai.forPerson(tx)), access },
           state: started(await loadState(tx, workspaceId), workspace),
           account: {
             members: [...owners.map((o) => ({ ...o, role: "owner" as const })), ...members], assignments,
@@ -215,7 +224,7 @@ export function createCore({ db, inviteSecret, baseUrl, model = null, storeSecre
         return once(tx, userId, key, { workspaceId, input }, async () => {
           await lockWorkspace(tx, workspaceId);
           const before = await loadState(tx, workspaceId);
-          if (!workspace.demo && !model && NEEDS_AI.has(parsed.data.type)) throw new AppError("conflict", "No AI service is set up on this server yet. An administrator needs to add one in the server settings.");
+          if (!workspace.demo && NEEDS_AI.has(parsed.data.type) && !(await ai.forPerson(tx))) throw new AppError("conflict", NO_AI);
           const { state, effects, result } = run(started(before, workspace), parsed.data, await contextFor(tx, { me, access, workspace }));
           await saveState(tx, workspaceId, before, state);
           await recordUsage(tx, workspaceId, effects.usage);
@@ -283,6 +292,9 @@ export function createCore({ db, inviteSecret, baseUrl, model = null, storeSecre
         // Before the first update there is nothing to read. An empty feed would tell a platform to delete every product.
         return feed?.entries.length ? feedText(channel, feed) : null;
       }),
+
+    settings: settings.read,
+    changeSettings: settings.change,
 
     /** People, access, limits and service mode. */
     account: (userId: string, input: unknown, key?: string) =>
@@ -364,6 +376,8 @@ async function accountCommand(tx: Tx, userId: string, cmd: AccountCommand): Prom
     case "grant.create": {
       const { rows } = await tx.execute<{ id: string | null }>(sql`select app.find_staff(${cmd.staffEmail}) as id`);
       const staffId = rows[0]?.id;
+      const { supportHours } = (await loadPolicy(tx)).clients;
+      if (cmd.hours > supportHours) throw new AppError("invalid", `Support access can last ${supportHours} ${supportHours === 1 ? "hour" : "hours"} at most.`);
       if (!staffId) throw new AppError("not_found", "No Innity staff member uses that email address.");
       await tx.insert(s.accessGrant).values({ workspaceId, staffUserId: staffId, level: cmd.level, reason: cmd.reason, grantedBy: me.id, expiresAt: sql`now() + make_interval(hours => ${cmd.hours})` });
       await log("support.granted", `${cmd.staffEmail}, ${cmd.level}, ${cmd.hours} hours`);
@@ -374,7 +388,7 @@ async function accountCommand(tx: Tx, userId: string, cmd: AccountCommand): Prom
       await log("support.revoked");
       return {};
     case "invite.create": {
-      const [row] = await tx.insert(s.invitation).values({ workspaceId, email: cmd.email.toLowerCase(), role: cmd.role, invitedBy: me.id }).returning({ id: s.invitation.id });
+      const [row] = await tx.insert(s.invitation).values({ workspaceId, email: cmd.email.toLowerCase(), role: cmd.role, invitedBy: me.id, expiresAt: await inviteEnd(tx) }).returning({ id: s.invitation.id });
       await log("invite.sent", `${cmd.email}, ${cmd.role}`);
       return { invitationId: row!.id };
     }
@@ -412,6 +426,7 @@ async function accountCommand(tx: Tx, userId: string, cmd: AccountCommand): Prom
   }
 }
 
+const inviteEnd = async (tx: Tx) => new Date(Date.now() + (await loadPolicy(tx)).clients.inviteDays * 86_400_000);
 async function createClient(tx: Tx, me: Me, cmd: Extract<AccountCommand, { type: "client.create" }>) {
   const wanted = cmd.brand.toLowerCase().replace(/[^a-z0-9]/g, "") || "client";
   // A new organisation each time: matching on the name could hand a stranger somebody else's workspaces.
@@ -419,10 +434,10 @@ async function createClient(tx: Tx, me: Me, cmd: Extract<AccountCommand, { type:
   const taken = await tx.select({ id: s.workspace.id }).from(s.workspace).where(inArray(s.workspace.slug, [wanted]));
   const [w] = await tx
     .insert(s.workspace)
-    .values({ organizationId: org!.id, slug: taken.length || RESERVED_SLUGS.includes(wanted) ? wanted + org!.id.slice(0, 4) : wanted, name: cmd.brand, website: cmd.website, serviceMode: cmd.serviceMode, plan: cmd.serviceMode === "managed" ? "contract" : "trial" })
+    .values({ organizationId: org!.id, slug: taken.length || RESERVED_SLUGS.includes(wanted) ? wanted + org!.id.slice(0, 4) : wanted, name: cmd.brand, website: cmd.website, serviceMode: cmd.serviceMode, plan: cmd.serviceMode === "managed" ? "contract" : "trial", monthlyCredits: (await loadPolicy(tx)).clients.monthlyCredits })
     .returning();
   await enterWorkspace(tx, w!.id);
-  const [invite] = await tx.insert(s.invitation).values({ workspaceId: w!.id, email: cmd.ownerEmail.toLowerCase(), role: "owner", invitedBy: me.id }).returning({ id: s.invitation.id });
+  const [invite] = await tx.insert(s.invitation).values({ workspaceId: w!.id, email: cmd.ownerEmail.toLowerCase(), role: "owner", invitedBy: me.id, expiresAt: await inviteEnd(tx) }).returning({ id: s.invitation.id });
   await audit(tx, me, w!.id, "workspace.created", cmd.brand);
   return { workspaceId: w!.id, invitationId: invite!.id };
 }
