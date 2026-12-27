@@ -24,6 +24,7 @@ describe("NFR-04 tenant isolation", () => {
       await owner.pool.query("insert into job_step (job_id, workspace_id, name, status) values ($1,$2,'s','done')", [rows[0].id, ws]);
       await owner.pool.query("insert into invitation (workspace_id, email, role, invited_by) values ($1,'x@client.example','approver',$2)", [ws, farah]);
       await owner.pool.query("insert into access_grant (workspace_id, staff_user_id, level, reason, granted_by, revoked_at) values ($1,$2,'view','test',$3, now())", [ws, jason, farah]);
+      await owner.pool.query("insert into store_key (workspace_id, channel, sealed) values ($1,'shopify','x')", [ws]);
       await owner.pool.query("insert into staff_assignment (workspace_id, user_id) values ($1,$2) on conflict do nothing", [ws, aina]);
     }
   });

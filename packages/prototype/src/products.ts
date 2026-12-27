@@ -360,7 +360,11 @@ export function runProduct(state: State, cmd: ProductCommand, ctx: Context, effe
       log("shop.send_started", `${todo.length} to ${rule.name}`);
       if (rule.link === "feed") {
         // The feed is a fixed copy of what was approved, like a published page.
-        Object.assign(state.feed[cmd.channel]!, { entries: ready.map((l) => entryFor(state.item[l.itemId]!, l)), publishedAt: at });
+        const feed = state.feed[cmd.channel]!;
+        const sending = new Set(ready.map((l) => state.item[l.itemId]!.sku));
+        // Platforms delete whatever a feed leaves out. A product being edited keeps its last approved entry.
+        const kept = feed.entries.filter((e) => !sending.has(e.id) && activeListings(state, cmd.channel).some((l) => state.item[l.itemId]!.sku === e.id && l.status !== "rejected"));
+        Object.assign(feed, { entries: [...ready.map((l) => entryFor(state.item[l.itemId]!, l)), ...kept], publishedAt: at });
       } else if (ctx.live) {
         effects.syncs.push(sync.id);
         return { syncId: sync.id, count: todo.length, waiting: true };

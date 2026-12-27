@@ -279,7 +279,9 @@ export function createCore({ db, inviteSecret, baseUrl, model = null, storeSecre
     publicFeed: (slug: string, channel: string, token: string) =>
       db.asVisitor(async (tx) => {
         const { rows } = await tx.execute<{ feed: Feed | null }>(sql`select app.product_feed(${slug}, ${channel}, ${token}) as feed`);
-        return rows[0]?.feed ? feedText(channel, rows[0].feed) : null;
+        const feed = rows[0]?.feed;
+        // Before the first update there is nothing to read. An empty feed would tell a platform to delete every product.
+        return feed?.entries.length ? feedText(channel, feed) : null;
       }),
 
     /** People, access, limits and service mode. */
