@@ -27,11 +27,22 @@ Where the code departs from the PRD, or picks between options it leaves open.
 | A page's content hash covers the sections it takes from the original page | Visitors see those words too, so changing the original sends every page that shows them back to review | |
 | Trying failed outputs again starts a new run | The first run stays as a record of what went wrong | |
 | `all`, `home` and `clients` can't be brand addresses | The studio uses them for its own screens | |
+| Product Studio is the fourth studio, and products, listings, feeds and syncs are records like any other | The product owner asked for four studios on 27 December 2026. The browser demo and the server run the same rules | Real tables, with the rest |
+| Google Merchant Center and Meta read a product feed at a private web address | Google closed its Content API for Shopping in August 2026. The new Merchant API needs developer registration, and a feed needs no keys | When products need to change within minutes |
+| Shopify and WooCommerce connect with the client's own keys. Shopee, Lazada, TikTok Shop and EasyStore work by file for real clients | The marketplaces need Innity to be an approved partner first, and EasyStore's product format isn't checked yet | When an approval arrives |
+| A store owns its prices and stock. Sending changes only the title and description, and a new product is a draft | A wrong price in a live shop costs money at once | |
+| A listing's content hash covers price, pictures and codes as well as words, but not stock | A shopper sees them all. Stock moves all day | |
+| A feed keeps a product's last approved entry while it is being edited, and an empty feed answers 404 | Platforms delete whatever a feed leaves out | |
+| Store keys are encrypted with `CHANNEL_SECRET_KEY` in `store_key`. The app can't read them back, only the worker can | A bug in the web app can't leak them | A managed key service when hosting is chosen |
 | TypeScript 6 | `typescript-eslint` doesn't support 7 yet | |
 
 ## Not done yet
 
 - Ad and social connections, AI answer sampling, visitor measurement, custom domains and payment. These are simulated for demo clients. For real clients, connecting, pushing and sampling are refused. Verifying a domain is still a stand-in for everyone.
+- Product Studio hasn't been tried against a real Shopify or WooCommerce store, or loaded into Merchant Center or Commerce Manager. The tests use a stand-in store.
+- Products with several options in Shopify or WooCommerce: Shopify's options are read in, WooCommerce's aren't, and neither is sent.
+- Shopee, Lazada and TikTok Shop limits come from second-hand guides, and their files are general sheets, not each marketplace's own template.
+- Product Studio doesn't yet preview changes before sending (PROD-09), warn when a new price makes live content wrong (PROD-12), check picture sizes, sync on a timer, upload pictures, or write listings with AI. First drafts are put together from the product's own details.
 - Writing quality with a real model hasn't been measured. The tests use recorded answers.
 - Pictures in ads and posts are drawn from the brand colours and a stand-in illustration. There is no image upload or image export yet, and the picture sizes are only previews.
 - The client review link opens as a preview for signed-in people. It has no public address yet.

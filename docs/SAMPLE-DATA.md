@@ -8,6 +8,8 @@ The four sample clients are Flavettes, Champs and Eyeglo (managed) and Iroro (se
 
 **Made up:** all people, campaigns, ad groups, due dates, who each pack is assigned to, the failed writing run in Flavettes, prompt volumes, visit and conversion numbers, AI answers and approval numbers (`KKLIU 0000/2026`).
 
+**Made up in Product Studio:** prices, stock, product codes, registration numbers (`MAL0000…`), shop addresses and everything shown as sent. The demo shops, marketplaces and feeds are simulated.
+
 **Stand-ins:** colours, fonts and illustrations. They are not the brands' own assets.
 
 Some outputs break a rule on purpose, such as "No. 1" or "50,000 customers" without evidence, to show how the checks stop them.

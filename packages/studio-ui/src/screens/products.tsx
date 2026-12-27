@@ -198,7 +198,7 @@ function ProductEditor({ id, start }: { id: string; start?: SalesChannel }) {
   const listing = state.listing[listingId(id, at)];
   return (
     <>
-      <p className="crumbs"><a href={link("products")}>Product studio</a><span>{item.sku}</span><span>From: {item.from}</span></p>
+      <p className="crumbs"><a href={link("products")}>Product studio</a><span>{item.sku}</span><span>{item.from === "Added by hand" ? item.from : `From ${item.from === "File" ? "a file" : item.from}`}</span></p>
       <Head title={fullName(item)} sub={full.missing.length ? `${full.percent}% filled in. Still missing: ${full.missing.join(", ")}.` : "Every detail is filled in."}>
         {can("edit") && <Button onClick={() => void send({ type: "product.archive", ids: [id], archived: item.status === "active" }, item.status === "active" ? "Archived. Feeds now show it as out of stock." : "Restored.")}>{item.status === "active" ? "Archive" : "Restore"}</Button>}
       </Head>
@@ -280,6 +280,7 @@ export function SalesChannels() {
 function ChannelRow({ channel }: { channel: SalesChannel }) {
   const { state, ws, api, send, can, say, refresh, link } = useWorkspace();
   const [open, setOpen] = useState<"keys" | "feed" | "off" | null>(null);
+  const [shown, setShown] = useState<{ name: string; text: string } | null>(null);
   const [now] = useState(() => new Date());
   const rule = SALES_CHANNELS[channel];
   const demo = ws.writing === "demo";
@@ -301,7 +302,7 @@ function ChannelRow({ channel }: { channel: SalesChannel }) {
     setOpen(null);
   };
   const address = feed && `${location.origin}${feedPath(ws.slug, feed)}`;
-  const file = async () => { const r = await send<{ name: string; text: string; mime: string; count: number; left: number }>({ type: "shop.file", channel }); if (r) { save(r); say(`${plural(r.count, "approved listing")} in the file${r.left ? `, ${r.left} left out` : ""}.`); } };
+  const file = async () => { const r = await send<{ name: string; text: string; mime: string; count: number; left: number }>({ type: "shop.file", channel }); if (!r) return; if (api.kind === "browser") setShown(r); else { save(r); say(`${plural(r.count, "approved listing")} in the file${r.left ? `, ${r.left} left out` : ""}.`); } };
   return (
     <li>
       <div><h3>{rule.name} {on ? <Tag tone="good">Connected</Tag> : byFile ? <Tag>By file for now</Tag> : null}</h3><p>{on && shop.account ? `${shop.account}. ` : ""}{rule.about}{byFile && " A live connection needs Innity to be an approved partner there first."}</p>
@@ -314,6 +315,7 @@ function ChannelRow({ channel }: { channel: SalesChannel }) {
         {can("edit") && ready > 0 && <Button onClick={() => void file()}>Download file</Button>}
         {can("admin") && !byFile && (on ? <Button kind="quiet" onClick={() => setOpen("off")}>Disconnect</Button> : <Button kind={rule.link === "feed" || demo ? undefined : "main"} onClick={() => (!demo && rule.link === "keys" ? setOpen("keys") : void toggle(true))}>{rule.link === "feed" ? "Create a feed" : "Connect"}</Button>)}
       </div>
+      {shown && <Dialog wide title={shown.name} onClose={() => setShown(null)}><p className="note">The demo page can't save files, so here is what the file holds.</p><pre tabIndex={0}>{shown.text}</pre><div className="actions"><CopyButton text={shown.text} label="Copy the file" /></div></Dialog>}
       {open === "keys" && <KeysDialog channel={channel as "shopify" | "woocommerce"} onClose={() => setOpen(null)} />}
       {open === "off" && <Dialog title={`Disconnect ${rule.name}?`} onClose={() => setOpen(null)}><p>{rule.link === "feed" ? `The feed address stops working at once, and ${rule.name} loses these products at its next visit. Connecting again gives a new address.` : "Products already in the shop stay there. You need the keys again to reconnect."}</p><div className="actions"><Button kind="danger" onClick={() => void toggle(false)}>Disconnect</Button><Button onClick={() => setOpen(null)}>Keep it</Button></div></Dialog>}
       {open === "feed" && feed && <Dialog wide title={`${rule.name} feed`} onClose={() => setOpen(null)}>

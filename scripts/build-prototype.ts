@@ -7,7 +7,7 @@ const css = (await Promise.all(["styles", "work", "products", "landing"].map((f)
 export const FONTS = "https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;600;700&family=Poppins:wght@700&family=Baloo+2:wght@700&family=Outfit:wght@700&family=Jost:wght@600&family=Noto+Sans+SC:wght@400;700&display=swap";
 const html = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Innity Content Studio</title>
-<meta name="claude:search" content="A clickable prototype of a marketing content studio with four sample brands. One admin dashboard covers approvals, workflow, operations and client management. An ads studio, a social post studio and a landing page studio let people click any text in a preview and edit it. A product studio keeps product details and listings for online stores, Malaysian marketplaces, Google Merchant Center and social shops. Results are simulated. It is a full app with a coloured sidebar for each brand.">
+<meta name="claude:search" content="A clickable prototype of a marketing content studio with four sample brands. One admin dashboard covers approvals, workflow, operations and client management. A landing page studio, a social post studio and an ads studio let people click any text in a preview and edit it. A product studio keeps product details and listings for online stores, Malaysian marketplaces, Google Merchant Center and social shops. Results are simulated. It is a full app with a coloured sidebar for each brand.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="${FONTS}">
 <style>${css}</style></head>

@@ -16,7 +16,7 @@ import { StudioProvider, go, href, useStudio } from "./store.tsx";
 import { Button, Dialog, Empty } from "./ui.tsx";
 
 const DASHBOARD = [["overview", "Overview"], ["approvals", "Approvals"], ["workflow", "Workflow"], ["operations", "Operations"], ["manage", "Manage"]] as const;
-const STUDIOS = [["ads", "Ads studio"], ["posts", "Social post studio"], ["pages", "Landing page studio"], ["products", "Product studio"]] as const;
+const STUDIOS = [["pages", "Landing page studio"], ["posts", "Social post studio"], ["ads", "Ads studio"], ["products", "Product studio"]] as const;
 const BRAND = [["campaigns", "Campaigns"], ["prompts", "Prompts"], ["brand", "Brand brain"], ["results", "Results"]] as const;
 /** The screens inside each part of the dashboard. The ones marked true also work across every brand. */
 const TABS: Record<string, [screen: string, name: string, everyBrand: boolean][]> = {
