@@ -98,6 +98,8 @@ export interface WorkspaceSummary {
   plan: string;
   monthlyCredits: number;
   closingAt: string | null;
+  /** Who writes: the fixed demo writers, a real AI model, or nobody because the server has none set up. */
+  writing: "demo" | "real" | "off";
   /** null for a platform admin, who sees that a client exists but none of its content. */
   access: Access | null;
 }

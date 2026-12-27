@@ -1,14 +1,16 @@
 import { randomUUID } from "node:crypto";
+import { ModelError, editContentByChat, toDraft, type Model } from "@ics/ai";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { enterWorkspace, schema, type AppDb, type Tx } from "@ics/db";
 import { enqueue } from "@ics/jobs";
-import { Command, blankState, run, type PublishedPage, type State } from "@ics/prototype";
+import { Command, blankState, run, type Context, type PublishedPage, type State } from "@ics/prototype";
 import {
   AccountCommand, AppError, contentHash, permissionsFor,
   type Access, type AccessVia, type EffectiveRole, type Me, type Session, type WorkspaceAccount, type WorkspaceSummary,
 } from "@ics/schemas";
 import { inviteToken, readInviteToken } from "./invites.ts";
-import { GENERATE } from "./jobs.ts";
+import { CRAWL, GENERATE } from "./jobs.ts";
+import { applyChat, brandData, chatLabel, draftFaults, pageDraftOf } from "./live.ts";
 import { loadState, lockWorkspace, recordUsage, saveState, usageThisMonth } from "./state.ts";
 
 const s = schema;
@@ -34,7 +36,7 @@ const summarySelect = (tx: Tx) =>
   tx
     .select({
       id: s.workspace.id, slug: s.workspace.slug, name: s.workspace.name, organisationId: s.organization.id, organisation: s.organization.name, website: s.workspace.website,
-      serviceMode: s.workspace.serviceMode, suspended: s.workspace.suspended, plan: s.workspace.plan, monthlyCredits: s.workspace.monthlyCredits, closingAt: s.workspace.closingAt,
+      serviceMode: s.workspace.serviceMode, suspended: s.workspace.suspended, plan: s.workspace.plan, monthlyCredits: s.workspace.monthlyCredits, closingAt: s.workspace.closingAt, demo: s.workspace.demo,
     })
     .from(s.workspace)
     .innerJoin(s.organization, eq(s.organization.id, s.workspace.organizationId));
@@ -42,7 +44,7 @@ const summarySelect = (tx: Tx) =>
 interface Entered {
   me: Me;
   access: Access;
-  workspace: Omit<WorkspaceSummary, "access">;
+  workspace: Omit<WorkspaceSummary, "access" | "writing"> & { demo: boolean };
 }
 /** The only way into a workspace. No access looks exactly like no workspace (ACC-03). */
 async function enter(tx: Tx, userId: string, workspaceId: string): Promise<Entered> {
@@ -69,8 +71,13 @@ export interface CoreOptions {
   db: AppDb;
   inviteSecret: string;
   baseUrl: string;
+  /** The AI service for real clients, or null when none is set up. Demo clients never use it. */
+  model?: Model | null;
 }
-export function createCore({ db, inviteSecret, baseUrl }: CoreOptions) {
+const CHAT_CREDITS = 1;
+const NEEDS_AI = new Set(["brand.recrawl", "plan.generate", "variant.chat"]);
+export function createCore({ db, inviteSecret, baseUrl, model = null }: CoreOptions) {
+  const summaryOf = <T extends { demo: boolean }>({ demo, ...w }: T) => ({ ...w, writing: demo ? ("demo" as const) : model ? ("real" as const) : ("off" as const) });
   const linkFor = (id: string) => `${baseUrl}/invite/${inviteToken(inviteSecret, id)}`;
 
   /** INV-10. The answer is saved in the same transaction as the write itself. */
@@ -90,13 +97,70 @@ export function createCore({ db, inviteSecret, baseUrl }: CoreOptions) {
     return response;
   }
 
+  async function contextFor(tx: Tx, { me, access, workspace }: Entered): Promise<Context> {
+    const { creditsUsed } = await usageThisMonth(tx, workspace.id);
+    return {
+      workspaceId: workspace.id, slug: workspace.slug, now: new Date(), creditsLeft: workspace.monthlyCredits - creditsUsed, suspended: workspace.suspended,
+      needsVerifiedDomain: workspace.serviceMode === "self_service", live: !workspace.demo, newId: (p) => `${p}${randomUUID().replaceAll("-", "").slice(0, 12)}`,
+      actor: { id: me.id, name: me.name, permissions: access.permissions },
+    };
+  }
+
+  type ChatCommand = Extract<Command, { type: "variant.chat" }>;
+  /** Asks the real model for an edit, between two transactions so none is held open. null for demo clients. */
+  async function askForEdit(userId: string, workspaceId: string, cmd: ChatCommand) {
+    const ready = await db.asUser(userId, async (tx) => {
+      const entered = await enter(tx, userId, workspaceId);
+      if (entered.workspace.demo) return null;
+      const ctx = await contextFor(tx, entered);
+      if (!ctx.actor.permissions.includes("edit")) throw new AppError("forbidden", "Your role can't do this here.");
+      if (ctx.suspended) throw new AppError("forbidden", "This workspace is suspended. Live pages keep serving, and nothing new can be made.");
+      if (!model) throw new AppError("conflict", "No AI service is set up on this server yet. An administrator needs to add one in the server settings.");
+      if (ctx.creditsLeft < CHAT_CREDITS) throw new AppError("limit", "This month's credits are used up. You can still edit by hand.");
+      return { state: await loadState(tx, workspaceId), ctx };
+    });
+    if (!ready) return null;
+    const { state, ctx } = ready;
+    const v = state.variant[cmd.variantId];
+    const campaign = v && state.campaign[v.campaignId];
+    const unit = v && state.unit[v.signalUnitId];
+    if (!v || !campaign || !unit) throw new AppError("not_found", "That variant no longer exists.");
+    const current = toDraft(v.content, v.content.type === "page" ? pageDraftOf(state, v.content) : undefined);
+    const answer = await editContentByChat(model!, brandData(state), { channel: v.channel, locale: v.locale, offer: campaign.offer, current, request: cmd.text }, (d) => draftFaults(state, ctx, campaign, unit, v.channel, d)).catch((e: unknown) => {
+      if (e instanceof ModelError) throw new AppError("conflict", e.message);
+      throw e;
+    });
+    return { ...answer, contentHash: v.contentHash };
+  }
+  const saveEdit = (userId: string, workspaceId: string, cmd: ChatCommand, answer: NonNullable<Awaited<ReturnType<typeof askForEdit>>>, key?: string) =>
+    db.asUser(userId, async (tx) => {
+      const entered = await enter(tx, userId, workspaceId);
+      return once(tx, userId, key, { workspaceId, input: cmd }, async () => {
+        await lockWorkspace(tx, workspaceId);
+        const before = await loadState(tx, workspaceId);
+        const state = structuredClone(before);
+        const v = state.variant[cmd.variantId];
+        // Somebody else's edit is never overwritten by an answer to the older text.
+        if (!v || v.contentHash !== answer.contentHash) throw new AppError("conflict", "This changed while the AI was writing. Ask again.");
+        const ctx = await contextFor(tx, entered);
+        if (!ctx.actor.permissions.includes("edit")) throw new AppError("forbidden", "Your role can't do this here.");
+        if (answer.changed) {
+          applyChat(state, ctx, v, answer.draft, answer.made);
+          await saveState(tx, workspaceId, before, state);
+          await audit(tx, entered.me, workspaceId, "variant.edited", chatLabel(state, v));
+        }
+        await recordUsage(tx, workspaceId, [{ kind: "edit", quantity: 1, credits: CHAT_CREDITS, key: ctx.newId("chat") }]);
+        return { result: { reply: answer.reply } };
+      });
+    });
+
   return {
     session: (userId: string): Promise<Session> =>
       db.asUser(userId, async (tx) => {
         const me = await readMe(tx, userId);
         const workspaces: WorkspaceSummary[] = [];
         for (const w of await summarySelect(tx).orderBy(s.workspace.createdAt, s.workspace.name))
-          workspaces.push({ ...w, closingAt: w.closingAt ? iso(w.closingAt) : null, access: await readAccess(tx, w.id) });
+          workspaces.push({ ...summaryOf(w), closingAt: w.closingAt ? iso(w.closingAt) : null, access: await readAccess(tx, w.id) });
         const admin = me.platformRole === "platform_admin";
         const person = { id: s.user.id, name: s.user.name, email: s.user.email };
         return {
@@ -120,7 +184,7 @@ export function createCore({ db, inviteSecret, baseUrl }: CoreOptions) {
         const log = await tx.select().from(s.auditLog).where(eq(s.auditLog.workspaceId, workspaceId)).orderBy(desc(s.auditLog.createdAt)).limit(200);
         const usage = await usageThisMonth(tx, workspaceId);
         return {
-          summary: { ...workspace, access },
+          summary: { ...summaryOf(workspace), access },
           state: started(await loadState(tx, workspaceId), workspace),
           account: {
             members: [...owners.map((o) => ({ ...o, role: "owner" as const })), ...members], assignments,
@@ -133,27 +197,30 @@ export function createCore({ db, inviteSecret, baseUrl }: CoreOptions) {
       }),
 
     /** Applies a content command: the same rules the clickable prototype runs in the browser. */
-    command: (userId: string, workspaceId: string, input: unknown, key?: string) =>
-      db.asUser(userId, async (tx) => {
+    command: async (userId: string, workspaceId: string, input: unknown, key?: string): Promise<{ result: unknown }> => {
+      const chat = Command.safeParse(input);
+      if (chat.success && chat.data.type === "variant.chat") {
+        const live = await askForEdit(userId, workspaceId, chat.data);
+        if (live) return saveEdit(userId, workspaceId, chat.data, live, key);
+      }
+      return db.asUser(userId, async (tx) => {
         const parsed = Command.safeParse(input);
         if (!parsed.success) throw new AppError("invalid", parsed.error.issues[0]?.message ?? "That request isn't valid.", parsed.error.issues);
         const { me, access, workspace } = await enter(tx, userId, workspaceId);
         return once(tx, userId, key, { workspaceId, input }, async () => {
           await lockWorkspace(tx, workspaceId);
           const before = await loadState(tx, workspaceId);
-          const { creditsUsed } = await usageThisMonth(tx, workspaceId);
-          const { state, effects, result } = run(started(before, workspace), parsed.data, {
-            workspaceId, slug: workspace.slug, now: new Date(), creditsLeft: workspace.monthlyCredits - creditsUsed, suspended: workspace.suspended,
-            needsVerifiedDomain: workspace.serviceMode === "self_service", newId: (p) => `${p}${randomUUID().replaceAll("-", "").slice(0, 12)}`,
-            actor: { id: me.id, name: me.name, permissions: access.permissions },
-          });
+          if (!workspace.demo && !model && NEEDS_AI.has(parsed.data.type)) throw new AppError("conflict", "No AI service is set up on this server yet. An administrator needs to add one in the server settings.");
+          const { state, effects, result } = run(started(before, workspace), parsed.data, await contextFor(tx, { me, access, workspace }));
           await saveState(tx, workspaceId, before, state);
           await recordUsage(tx, workspaceId, effects.usage);
           for (const a of effects.audit) await audit(tx, me, workspaceId, a.action, a.detail);
-          for (const runId of effects.runs) await enqueue(tx, { workspaceId, type: GENERATE, input: { runId, slug: workspace.slug }, key: runId, createdBy: userId });
+          for (const runId of effects.runs) await enqueue(tx, { workspaceId, type: GENERATE, input: { runId, slug: workspace.slug, live: !workspace.demo }, key: runId, createdBy: userId });
+          for (const crawlId of effects.crawls) await enqueue(tx, { workspaceId, type: CRAWL, input: { crawlId, slug: workspace.slug, website: workspace.website, name: workspace.name }, key: crawlId, createdBy: userId });
           return { result: result ?? null };
         });
-      }),
+      });
+    },
 
     /** People, access, limits and service mode. */
     account: (userId: string, input: unknown, key?: string) =>

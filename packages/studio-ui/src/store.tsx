@@ -1,7 +1,7 @@
 /* eslint-disable react-hooks/refs -- `latest` is only read inside refresh(), never while rendering. */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AccountCommand, Permission, Session } from "@ics/schemas";
-import type { Command } from "@ics/prototype";
+import { readingNow, type Command } from "@ics/prototype";
 import type { StudioApi, WorkspaceData } from "./api.ts";
 
 export interface Route { ws: string | null; screen: string; id?: string }
@@ -79,7 +79,7 @@ export function StudioProvider({ api, version, children }: { api: StudioApi; ver
   useEffect(() => { void refresh(); }, [refresh, version]);
 
   // The server does generation in the background, so keep looking while a run is going.
-  const running = data ? Object.values(data.state.run).some((r) => r.status === "running") : false;
+  const running = data ? Object.values(data.state.run).some((r) => r.status === "running") || Boolean(readingNow(data.state, new Date())) : false;
   useEffect(() => {
     if (!running || api.kind !== "server") return;
     const t = setInterval(() => void refresh(), 900);

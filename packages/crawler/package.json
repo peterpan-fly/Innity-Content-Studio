@@ -1,0 +1,8 @@
+{
+  "name": "@ics/crawler",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "@ics/schemas": "workspace:*", "ipaddr.js": "2.5.0", "node-html-parser": "9.0.23", "robots-parser": "3.1.2" }
+}

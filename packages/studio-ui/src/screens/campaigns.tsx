@@ -80,11 +80,13 @@ export function CampaignScreen({ id }: { id: string }) {
 function RunView({ run }: { run: Records["run"] }) {
   const { state, link } = useWorkspace();
   const done = run.items.filter((i) => i.status !== "queued").length;
+  const failed = run.items.filter((i) => i.status === "failed");
+  const reasons = [...new Set(failed.map((i) => i.error).filter(Boolean))];
   const units = [...new Set(run.items.map((i) => i.unitId))];
   return (
     <div className="run">
       <progress value={done} max={run.items.length} aria-label="Generation progress" />
-      <p role="status">{done} of {run.items.length} made{run.status === "running" ? ". You can leave this page." : "."}</p>
+      <p role="status">{done - failed.length} of {run.items.length} made{run.status === "running" ? ". You can leave this page." : "."}{failed.length > 0 && ` ${failed.length} didn't work. ${reasons.join(" ")}`}</p>
       <div className="grid">{units.map((u) => <div key={u}><a href={link("pack", u)}>{state.unit[u]?.name}</a><span>{run.items.filter((i) => i.unitId === u).map((i) => <i key={i.channel} className={i.status} title={`${CHANNEL_NAME[i.channel]}: ${i.status}`} />)}</span></div>)}</div>
     </div>
   );

@@ -4,6 +4,15 @@ import type { Theme } from "@ics/prototype";
 export function ProductArt({ theme: t, label }: { theme: Theme; label: string }) {
   return (
     <svg viewBox="0 0 400 400" role="img" aria-label={`Illustration of a ${label} product`} className="art">
+      {t.art === "plain" && (
+        <>
+          <ellipse cx="200" cy="356" rx="130" ry="13" fill={t.deep} opacity=".22" />
+          <rect x="104" y="96" width="192" height="256" rx="14" fill="#fff" />
+          <path d="M262 96h20a14 14 0 0 1 14 14v228a14 14 0 0 1-14 14h-20z" fill={t.deep} opacity=".1" />
+          <rect x="104" y="172" width="192" height="104" fill={t.accent} />
+          <text x="200" y="250" textAnchor="middle" fontSize="76" fontWeight="700" fontFamily="sans-serif" fill={t.deep}>{label.trim().charAt(0).toUpperCase()}</text>
+        </>
+      )}
       {t.art === "effervescent" && (
         <>
           <ellipse cx="205" cy="362" rx="150" ry="14" fill={t.deep} opacity=".22" />

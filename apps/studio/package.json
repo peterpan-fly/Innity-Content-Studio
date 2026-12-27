@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@better-auth/drizzle-adapter": "1.7.32",
+    "@ics/ai": "workspace:*",
     "@ics/core": "workspace:*",
     "@ics/db": "workspace:*",
     "@ics/prototype": "workspace:*",

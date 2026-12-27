@@ -68,7 +68,7 @@ export function Clients() {
     <>
       <Head title="Clients" sub="Create clients, assign Innity staff and set limits. You can't see client content from here."><Button kind="main" onClick={() => setAdding(true)}>Add a client</Button></Head>
       <Part title="All brands">
-        <Table head={["Brand", "Organisation", "Service", "Innity team", "Credits a month", ""]} rows={session.workspaces.map((w) => ({ key: w.id, cells: [<b key="b">{w.name}</b>, w.organisation, <>{w.serviceMode === "managed" ? "Managed" : "Self-service"} {w.suspended && <Tag tone="bad">Suspended</Tag>}</>, session.assignments.filter((a) => a.workspaceId === w.id).map((a) => a.name).join(", ") || (w.serviceMode === "managed" ? "Nobody yet" : "By client grant only"), w.monthlyCredits.toLocaleString(), <Button key="e" onClick={() => setEdit(w)}>Manage</Button>] }))} />
+        <Table head={["Brand", "Organisation", "Service", "Innity team", "Credits a month", ""]} rows={session.workspaces.map((w) => ({ key: w.id, cells: [<span key="b"><b>{w.name}</b> {w.writing === "demo" && <Tag>Demo</Tag>}</span>, w.organisation, <>{w.serviceMode === "managed" ? "Managed" : "Self-service"} {w.suspended && <Tag tone="bad">Suspended</Tag>}</>, session.assignments.filter((a) => a.workspaceId === w.id).map((a) => a.name).join(", ") || (w.serviceMode === "managed" ? "Nobody yet" : "By client grant only"), w.monthlyCredits.toLocaleString(), <Button key="e" onClick={() => setEdit(w)}>Manage</Button>] }))} />
       </Part>
       {adding && <Dialog title="Add a client" onClose={() => setAdding(false)}>
         <form onSubmit={async (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>; const ok = await account({ type: "client.create", organisation: f.organisation!, brand: f.brand!, website: f.website!, serviceMode: f.mode as "managed", ownerEmail: f.email! }, `${f.brand} is ready. The owner's invitation is pending.`); if (ok) setAdding(false); }}>
@@ -108,7 +108,7 @@ export function Overview() {
   const campaigns = Object.values(d.state.campaign);
   const packs = Object.values(d.state.unit).filter((u) => Object.values(d.state.variant).some((v) => v.signalUnitId === u.id && v.status === "needs_review")).slice(0, 5);
   const setUp = [
-    { done: true, text: "Read the website", to: href(slug, "brand") },
+    { done: Boolean(b.crawledAt), text: "Read the website", to: href(slug, "brand") },
     { done: Object.keys(d.state.evidence).length > 0, text: "Add evidence for your claims", to: href(slug, "brand") },
     { done: campaigns.length > 0, text: "Create the first campaign", to: href(slug, "campaigns") },
     { done: Object.keys(d.state.variant).length > 0, text: "Generate a sample pack", to: href(slug, "campaigns") },

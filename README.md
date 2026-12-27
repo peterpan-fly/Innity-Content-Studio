@@ -2,7 +2,7 @@
 
 One matched landing page, set of ads and set of social posts for every ad group, account, AI-search prompt or brief angle, on brand and approved by a person.
 
-This is a working prototype. Every feature in the [PRD](docs/PRD.md) can be clicked through on a real database with sample clients. Writing, crawling, ad accounts and results are simulated. [What is real and what isn't](docs/SAMPLE-DATA.md).
+Every feature in the [PRD](docs/PRD.md) can be clicked through with four demo clients, whose content and results are simulated. For real clients, website reading and AI writing are real once an [AI service is set up](docs/RUNBOOK.md). Ad accounts and results are not connected yet. [What is real and what isn't](docs/DECISIONS.md#not-done-yet).
 
 ## Run it
 
@@ -17,6 +17,8 @@ pnpm dev            # studio on http://localhost:3000, plus the worker
 ```
 
 Choose a sample person on the sign-in page. Each one shows a different kind of access.
+
+To write for real clients on your own machine, set `AI_PROVIDER=anthropic` in `.env` and sign in with `ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart`. This sends text to Anthropic directly, so don't use client data.
 
 `pnpm prototype:build` writes the same studio to `dist/prototype.html`, a single file that needs no server and keeps changes in the browser.
 
@@ -37,7 +39,9 @@ The tests wipe `ics_test` each time. They refuse a database without "test" in it
 | `apps/studio` | Next.js app: sign-in, the `/v1` API, public pages at `/p/<brand>/<page>` |
 | `apps/worker` | Runs background jobs |
 | `packages/core` | Every server operation, with access checks |
-| `packages/prototype` | The content rules and simulated writers, shared by server and browser |
+| `packages/ai` | The AI service, versioned prompts, writers and recorded answers for tests |
+| `packages/crawler` | Reads public websites safely |
+| `packages/prototype` | The content rules and the demo writers, shared by server and browser |
 | `packages/studio-ui` | The screens |
 | `packages/db` | Tables, row-level security, database roles |
 | `packages/jobs` | Durable jobs on Postgres |

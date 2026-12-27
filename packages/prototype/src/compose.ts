@@ -14,7 +14,10 @@ export function matchProduct(state: State, text: string): Product {
   return [...products].sort((a, b) => score(b) - score(a))[0]!;
 }
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48).replace(/-$/, "");
+export const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48).replace(/-$/, "");
+
+/** Names that have no Latin letters fall back to the product. */
+export const slugFor = (unit: Unit, p: Product) => slugify(unit.name) || slugify(p.name) + "-" + unit.id.slice(-4);
 
 /** Step 4 in the pipeline: one brief that every output in the pack is written from. */
 export function briefFor(state: State, unit: Unit): PackBrief {
@@ -69,7 +72,7 @@ export function compose(state: State, source: Campaign, unit: Unit, channel: Cha
   const { product: p, campaign, local } = inLanguage(productOf(state, unit), source, unit.locale);
   const b = briefFor(state, unit);
   const angle = p.angles[slot % p.angles.length]!;
-  const slug = slugify(unit.name) || slugify(p.name) + "-" + unit.id.slice(-4);
+  const slug = slugFor(unit, p);
   const url = `/${slug}`;
   const base = state.base_page[campaign.basePageId]!;
   const undecided = { ai: true, commercial: true };

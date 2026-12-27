@@ -43,7 +43,7 @@ function Shell() {
       <main id="main" tabIndex={-1}>
         {data && <div className="where"><b>{data.summary.name}</b><span>{data.summary.organisation}</span><span>{data.summary.serviceMode === "managed" ? "Managed by Innity" : "Self-service"}</span>{data.summary.suspended && <span className="stop">Suspended</span>}{access?.via === "grant" && <span className="stop">Support access, logged</span>}</div>}
         {route.ws ? data ? <Screen key={`${route.ws}${route.screen}${route.id}`} /> : missing ? <Empty title="That brand wasn't found"><p>It may not exist, or you may not have access. Either way it looks the same from here.</p><a className="btn main" href="#home">See your brands</a></Empty> : <p role="status">Loading…</p> : route.screen === "clients" ? <Clients /> : <Home />}
-        {api.people && <footer>Sample data for demonstration. People, results and approval numbers are made up. Product facts come from public pages, and pictures and colours stand in for the real brand assets.</footer>}
+        {api.people && data?.summary.writing !== "real" && data?.summary.writing !== "off" && <footer>Sample data for demonstration. People, results and approval numbers are made up. Product facts come from public pages, and pictures and colours stand in for the real brand assets.</footer>}
       </main>
       {who && <Who onClose={() => setWho(false)} />}
     </div>

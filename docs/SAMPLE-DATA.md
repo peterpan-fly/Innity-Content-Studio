@@ -1,5 +1,7 @@
 # Sample data
 
+These clients are the demo set. Their websites are never read and no AI model writes for them, on the server or in the single-file prototype. A client added under Clients on the server is a real one.
+
 The four sample clients are Flavettes, Champs and Eyeglo (managed) and Iroro (self-service), under Duopharma Consumer Healthcare.
 
 **From public pages:** product names, ingredients, amounts and directions. Each fact in `packages/prototype/src/seed/brands.ts` has its source URL. Some quotes are shortened, so check the source before using one.

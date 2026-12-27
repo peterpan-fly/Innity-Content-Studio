@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { workspaceIdOf } from "@ics/prototype";
+import { startFixtureSite } from "../tests/fixture-site.ts";
 
 async function signInAs(page: Page, name: string) {
   await page.goto("/sign-in");
@@ -135,3 +136,29 @@ async function signInAs2(page: Page) {
   await page.getByRole("button", { name: /^Farah Idris/ }).click();
   await expect(page.getByRole("heading", { name: /waiting for review/ })).toBeVisible();
 }
+
+test("BRAND-01: a real client's website becomes a brand profile, and a real client is never simulated", async ({ page }) => {
+  const site = await startFixtureSite(4310);
+  try {
+    await signInAs(page, "Daniel Wong");
+    const account = (data: object) => page.request.post("/v1/account", { data, headers: { origin: "http://localhost:3100", "idempotency-key": crypto.randomUUID() } });
+    const { workspaceId } = await (await account({ type: "client.create", organisation: "Kopi Lintang Sdn Bhd", brand: "Kopi Lintang", website: site.url, serviceMode: "managed", ownerEmail: "owner@kopi.example" })).json();
+    const { staff } = await (await page.request.get("/v1/session")).json();
+    await account({ type: "staff.assign", workspaceId, userId: staff.find((p: { name: string }) => p.name.startsWith("Aina")).id });
+    await signInAs(page, "Aina");
+    await page.goto("/#kopilintang-brand");
+    await expect(page.getByText("hasn't been read yet")).toBeVisible();
+    await page.getByRole("button", { name: "Read the website" }).click();
+    await expect(page.getByText("kept 4 facts with a source")).toBeVisible({ timeout: 25_000 });
+    await expect(page.getByLabel("Tagline")).toHaveValue("Slow coffee for quick mornings");
+    await expect(page.getByText("We buy from 14 farms in Sabah and Johor.")).toBeVisible();
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    if (process.env.SHOTS) {
+      await page.screenshot({ path: `${process.env.SHOTS}/brand.png`, fullPage: true });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.screenshot({ path: `${process.env.SHOTS}/brand-phone.png`, fullPage: true });
+    }
+  } finally {
+    await site.close();
+  }
+});
