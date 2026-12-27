@@ -14,13 +14,28 @@ Where the code departs from the PRD, or picks between options it leaves open.
 | An advertising approval number (KKLIU) belongs to one content hash, and publishing health products needs one | Malaysia's Medicine Advertisements Board approves each advert. Changing the text needs a new approval | Confirm the exact rule for each product with a regulatory adviser |
 | Accounts come only from an invitation or `pnpm admin:create` | Self-service is by invitation in the first version | M12 |
 | Email and password only | Google sign-in and SSO need credentials that don't exist yet | |
+| Four sample brands are demo clients (`workspace.demo`). Every other client is real | A demo must never cost money or touch a real website, and a real client must never see made-up results | |
+| Real writers follow the same path as the demo writers: same plan, checks, review and approval | One set of rules to trust. `packages/core/src/live.ts` holds what differs | |
+| No AI service is chosen by default (`AI_PROVIDER`) | The choice decides which countries client text passes through. The product owner chose Amazon Bedrock in Malaysia on 27 December 2026: stored there, processed briefly abroad | If a provider offers processing inside Malaysia |
+| A fact is kept only if its quotation is on the page word for word, and copy is dropped if it makes a claim no fact supports | A model wrote the profile, so code has to check it (BRAND-02, INV-3) | |
+| Reading a website turns the KKLIU block on when the brand seems to sell health products, and never turns it off | A missed block is worse than an extra one. A workspace admin can turn it off | Confirm with a regulatory adviser |
+| One brief per signal, then one writer call per channel. No separate critic model | The code checks catch what can be measured, and a person reviews the rest | M3, with real examples to judge |
+| A chat edit for a real client costs 1 credit. Reading a website costs 4 | Real calls cost money. Placeholder prices | When pricing is set |
+| The crawler reads HTML and doesn't run scripts | Safer and simpler. Sites that are empty without scripts get a clear message | If clients' sites need it |
+| One admin dashboard for approvals, workflow, operations and management, and one studio for each kind of output | The product owner asked for this layout on 27 December 2026. The dashboard reads the same commands and permissions as every other screen, so it can't show or do more than the person's role allows | |
+| The internal check is a setting for each brand, off by default | Some teams want an Innity colleague to look before the client does. It never replaces approval | |
+| A page's content hash covers the sections it takes from the original page | Visitors see those words too, so changing the original sends every page that shows them back to review | |
+| Trying failed outputs again starts a new run | The first run stays as a record of what went wrong | |
+| `all`, `home` and `clients` can't be brand addresses | The studio uses them for its own screens | |
 | TypeScript 6 | `typescript-eslint` doesn't support 7 yet | |
 
 ## Not done yet
 
-- Real model writers, website reading, ad and social connections, AI answer sampling, visitor measurement, custom domains and payment. All are simulated.
+- Ad and social connections, AI answer sampling, visitor measurement, custom domains and payment. These are simulated for demo clients. For real clients, connecting, pushing and sampling are refused. Verifying a domain is still a stand-in for everyone.
+- Writing quality with a real model hasn't been measured. The tests use recorded answers.
+- Pictures in ads and posts are drawn from the brand colours and a stand-in illustration. There is no image upload or image export yet, and the picture sizes are only previews.
 - The client review link opens as a preview for signed-in people. It has no public address yet.
 - Invitation emails aren't sent. An admin copies the link.
 - Platform limits other than ChatGPT Ads haven't been checked against each platform's current documentation (`verified_at` is empty). Check them in M5.
 - The buttons on public pages don't lead anywhere yet.
-- Where client data is stored is undecided. It has to be settled before hosting.
+- Client data is to be stored in Malaysia. Nothing is hosted yet.

@@ -31,13 +31,18 @@ export interface JobContext {
   job: typeof job.$inferSelect;
   /** Runs once. After a crash or retry the saved answer is returned instead. */
   step<T extends Json>(name: string, fn: (tx: Tx) => Promise<T>): Promise<T>;
+  /** Reads or writes without saving an answer, so it runs again after a restart. */
+  tx<T>(fn: (tx: Tx) => Promise<T>): Promise<T>;
+  /** Runs slow outside work, such as a model call, and keeps the job ours meanwhile. Never hold a transaction open for this. */
+  keepAlive<T>(work: () => Promise<T>): Promise<T>;
   /** Stops the job until a person answers. */
   waitForPerson(name: string): Promise<Json>;
 }
 export type Handler = (input: Json, ctx: JobContext) => Promise<Json>;
 
 class Paused extends Error {}
-class LostLease extends Error {}
+/** Somebody else has taken the job over. Let it pass through. */
+export class LostLease extends Error {}
 
 export function createWorker(db: WorkerDb, handlers: Record<string, Handler>, opts = { leaseSeconds: 60, retryMs: 2000 }) {
   /** Takes one job and runs it. Returns false when there was nothing to do. */
@@ -64,6 +69,15 @@ export function createWorker(db: WorkerDb, handlers: Record<string, Handler>, op
           await tx.insert(jobStep).values({ jobId: claimed.id, workspaceId: claimed.workspaceId, name, status: "done", output });
           return output;
         }),
+      tx: inJob,
+      async keepAlive(work) {
+        const timer = setInterval(() => void inJob(async () => {}).catch(() => {}), (opts.leaseSeconds * 1000) / 3);
+        try {
+          return await work();
+        } finally {
+          clearInterval(timer);
+        }
+      },
       async waitForPerson(name) {
         const found = await inJob(async (tx) => {
           const [row] = await saved(tx, name);

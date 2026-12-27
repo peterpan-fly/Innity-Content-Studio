@@ -51,6 +51,9 @@ export interface Access {
   expiresAt?: string;
 }
 
+/** Words the studio's own addresses use, so no brand may have them as its address. */
+export const RESERVED_SLUGS = ["all", "home", "clients"];
+
 /** Account-level writes: people, access, limits and service mode. */
 export const AccountCommand = z.discriminatedUnion("type", [
   z.object({
@@ -98,6 +101,8 @@ export interface WorkspaceSummary {
   plan: string;
   monthlyCredits: number;
   closingAt: string | null;
+  /** Who writes: the fixed demo writers, a real AI model, or nobody because the server has none set up. */
+  writing: "demo" | "real" | "off";
   /** null for a platform admin, who sees that a client exists but none of its content. */
   access: Access | null;
 }

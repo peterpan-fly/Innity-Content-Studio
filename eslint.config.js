@@ -10,7 +10,9 @@ const ALLOWED = {
   adapters: ["schemas"],
   prototype: ["schemas", "platform-specs"],
   "studio-ui": ["schemas", "platform-specs", "prototype"],
-  core: ["schemas", "db", "jobs", "adapters", "prototype"],
+  crawler: ["schemas"],
+  ai: ["schemas", "platform-specs"],
+  core: ["schemas", "db", "jobs", "adapters", "prototype", "crawler", "ai"],
 };
 const layers = Object.entries(ALLOWED).map(([name, allowed]) => ({
   files: [`packages/${name}/src/**`],

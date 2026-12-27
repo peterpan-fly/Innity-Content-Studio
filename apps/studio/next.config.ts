@@ -7,7 +7,7 @@ const env = fileURLToPath(new URL("../../.env", import.meta.url));
 if (existsSync(env)) process.loadEnvFile(env);
 
 export default {
-  transpilePackages: ["@ics/core", "@ics/db", "@ics/jobs", "@ics/adapters", "@ics/platform-specs", "@ics/prototype", "@ics/schemas", "@ics/studio-ui"],
+  transpilePackages: ["@ics/core", "@ics/db", "@ics/jobs", "@ics/adapters", "@ics/ai", "@ics/crawler", "@ics/platform-specs", "@ics/prototype", "@ics/schemas", "@ics/studio-ui"],
   serverExternalPackages: ["pg"],
   poweredByHeader: false,
   headers: async () => [

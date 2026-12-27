@@ -3,6 +3,7 @@ import type { Channel, Evidence, Permission, PromptOutcomeType, SignalUnit, Vari
 /** Every record is stored as one row, keyed by workspace, kind and id. */
 export interface Records {
   brand: Brand;
+  crawl: CrawlRecord;
   evidence: Evidence;
   note: { id: string; text: string; by: string; at: string };
   suggestion: { id: string; text: string; reason: string; status: "open" | "accepted" | "dismissed"; bannedWord?: string };
@@ -24,11 +25,13 @@ export interface Records {
   token: { id: string; name: string; scopes: string[]; createdAt: string; lastUsed: string | null; revoked: boolean };
   webhook: { id: string; url: string; events: string[]; lastDelivery: string | null };
   settings: Settings;
+  task: Task;
+  workflow: Workflow;
 }
 export type Kind = keyof Records;
 export type State = { [K in Kind]: Record<string, Records[K]> };
 
-export type ArtKind = "effervescent" | "chewable" | "eyedrops" | "shampoo";
+export type ArtKind = "effervescent" | "chewable" | "eyedrops" | "shampoo" | "plain";
 export interface Theme {
   main: string;
   deep: string;
@@ -37,7 +40,7 @@ export interface Theme {
   onMain: string;
   art: ArtKind;
 }
-/** What the simulated writers draw on. In M1 the brand analyst fills this from the crawl. */
+/** What the writers draw on. The brand analyst fills this from a real website. */
 export interface Product {
   id: string;
   name: string;
@@ -65,6 +68,9 @@ export interface PackBrief {
   hook: string;
   /** Answer pages open with this: 40 to 80 words (AEO-04). */
   answer?: string;
+  /** Real briefs only: three ways in, and what the brief was written from. */
+  angles?: { label: string; line: string; hypothesis: string }[];
+  from?: { brandVersion: number; offer: string };
 }
 export interface Brand {
   id: "brand";
@@ -85,7 +91,32 @@ export interface Brand {
   /** Advertising that needs a regulator's number before it can go out. */
   adApproval: { required: boolean; label: string; pattern: string; why: string };
   history: { version: number; at: string; by: string; change: string }[];
+  /** Empty until the website has been read. */
   crawledAt: string;
+  logoUrl?: string;
+}
+/** One reading of a client's real website. */
+export interface CrawlRecord {
+  id: string;
+  status: "running" | "done" | "failed";
+  stage: "reading" | "understanding";
+  pages: number;
+  startedAt: string;
+  finishedAt?: string;
+  error?: string;
+  /** What came out: facts kept, and facts dropped because the page doesn't say them. */
+  found?: { facts: number; dropped: number; products: number; disallowed: number; unread: number };
+  made?: MadeBy;
+}
+/** How a model made something (AGENT-02). */
+export interface MadeBy {
+  prompt: string;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number | null;
+  ms: number;
+  repairs?: number;
 }
 export interface Campaign {
   id: string;
@@ -139,7 +170,27 @@ export interface VariantExtras {
   comments: { by: string; at: string; text: string }[];
   /** The regulator's number for this exact content. Any edit clears it. */
   regulatoryRef?: { value: string; contentHash: string };
+  /** The team's own check of this exact content, before the client sees it. Never counts as approval. */
+  checked?: { contentHash: string; by: string; at: string };
   updatedAt: string;
+  /** Set when a real model wrote the last version. */
+  madeBy?: MadeBy;
+}
+/** Who looks after a pack, and by when. The id is the pack's unit id. */
+export interface Task {
+  id: string;
+  assigneeId: string | null;
+  /** A plain date such as 2026-12-31, in the workspace's time zone. */
+  due: string | null;
+  priority: "low" | "normal" | "high";
+}
+export interface Workflow {
+  id: "workflow";
+  /** Adds a check by the team before anything can be approved. */
+  internalCheck: boolean;
+  /** Given to new packs when a plan is accepted. */
+  ownerId: string | null;
+  dueDays: number | null;
 }
 export interface ApprovalRecord {
   id: string;
@@ -172,7 +223,7 @@ export interface Run {
   campaignId: string;
   scope: "samples" | "rest";
   status: "running" | "done";
-  items: { unitId: string; channel: Channel; status: "queued" | "done" | "failed"; variantId?: string; error?: string }[];
+  items: { unitId: string; channel: Channel; status: "queued" | "done" | "failed"; variantId?: string; error?: string; retried?: boolean }[];
   startedAt: string;
 }
 export interface PostSlot {
@@ -251,11 +302,15 @@ export interface Context {
   suspended: boolean;
   /** Managed or self-service only changes limits here, never how content is made (ACC-02). */
   needsVerifiedDomain: boolean;
+  /** A real client: websites are really read and models really write, in background jobs. */
+  live?: boolean;
 }
 export interface Effects {
   audit: { action: string; detail: string }[];
   usage: { kind: string; quantity: number; credits: number; key: string }[];
   /** Generation runs to continue in the background. */
   runs: string[];
+  /** Real websites to read in the background. */
+  crawls: string[];
 }
 export type { PromptOutcomeType };

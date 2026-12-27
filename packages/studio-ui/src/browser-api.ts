@@ -1,4 +1,4 @@
-import { AccountCommand, AppError, permissionsFor, type Access, type AuditRow, type WorkspaceRole, type WorkspaceSummary } from "@ics/schemas";
+import { AccountCommand, AppError, RESERVED_SLUGS, permissionsFor, type Access, type AuditRow, type WorkspaceRole, type WorkspaceSummary } from "@ics/schemas";
 import { BRANDS, Command, ORGANISATION, PEOPLE, blankState, run, seedWorkspace, type State } from "@ics/prototype";
 import type { StudioApi } from "./api.ts";
 
@@ -16,8 +16,8 @@ interface Ws {
 }
 interface Store { v: number; me: string; ws: Ws[]; n: number }
 
-const KEY = "ics-prototype";
-const VERSION = 2;
+const KEY = "ics-prototype-2";
+const VERSION = 3;
 const HOUR = 3_600_000;
 
 function fresh(): Store {
@@ -30,7 +30,7 @@ function fresh(): Store {
       const state = seedWorkspace(b, now, { approver, maker: (managed ? PEOPLE[1]! : PEOPLE[3]!).name });
       const pick = (test: (id: string) => boolean) => PEOPLE.filter((p) => test(p.id));
       return {
-        info: { id: b.id, slug: b.slug, name: b.name, organisationId: ORGANISATION.id, organisation: ORGANISATION.name, website: b.website, serviceMode: b.mode, suspended: false, plan: managed ? "contract" : "growth", monthlyCredits: managed ? 2000 : 600, closingAt: null },
+        info: { id: b.id, slug: b.slug, name: b.name, organisationId: ORGANISATION.id, organisation: ORGANISATION.name, website: b.website, serviceMode: b.mode, suspended: false, plan: managed ? "contract" : "growth", monthlyCredits: managed ? 2000 : 600, closingAt: null, writing: "demo" },
         state, owners: [PEOPLE[0]!.id],
         members: Object.fromEntries(PEOPLE.filter((p) => p.member?.[b.slug]).map((p) => [p.id, p.member![b.slug]!])),
         assigned: Object.fromEntries(pick((id) => Boolean(PEOPLE.find((p) => p.id === id)!.assigned?.includes(b.slug))).map((p) => [p.id, false])),
@@ -110,9 +110,9 @@ export function createBrowserApi(onChange: () => void): StudioApi {
     const admin = me().platformRole === "platform_admin";
     if (cmd.type === "client.create") {
       if (!admin) throw new AppError("not_found", "That wasn't found.");
-      const slug = (cmd.brand.toLowerCase().replace(/[^a-z0-9]/g, "") || "client") + (store.ws.some((w) => w.info.slug === cmd.brand.toLowerCase().replace(/[^a-z0-9]/g, "")) ? store.n : "");
+      const slug = (cmd.brand.toLowerCase().replace(/[^a-z0-9]/g, "") || "client") + ([...RESERVED_SLUGS, ...store.ws.map((w) => w.info.slug)].includes(cmd.brand.toLowerCase().replace(/[^a-z0-9]/g, "")) ? store.n : "");
       const id = newId("ws");
-      store.ws.push({ info: { id, slug, name: cmd.brand, organisationId: newId("org"), organisation: cmd.organisation, website: cmd.website, serviceMode: cmd.serviceMode, suspended: false, plan: cmd.serviceMode === "managed" ? "contract" : "trial", monthlyCredits: 1000, closingAt: null },
+      store.ws.push({ info: { id, slug, name: cmd.brand, organisationId: newId("org"), organisation: cmd.organisation, website: cmd.website, serviceMode: cmd.serviceMode, suspended: false, plan: cmd.serviceMode === "managed" ? "contract" : "trial", monthlyCredits: 1000, closingAt: null, writing: "demo" },
         state: blankState({ id, name: cmd.brand, website: cmd.website }, new Date()), owners: PEOPLE.filter((p) => p.email === cmd.ownerEmail.toLowerCase()).map((p) => p.id), members: {}, assigned: {}, grants: [], usage: {}, audit: [],
         invites: [{ id: newId("i"), email: cmd.ownerEmail, role: "owner", status: "pending", expiresAt: new Date(Date.now() + 168 * HOUR).toISOString() }] });
       log(store.ws.at(-1)!, "workspace.created", cmd.brand);
@@ -191,7 +191,8 @@ export function createBrowserApi(onChange: () => void): StudioApi {
       const cmd = Command.safeParse(input);
       if (!cmd.success) throw new AppError("invalid", cmd.error.issues[0]?.message ?? "That isn't valid.");
       const { w, a } = enter(id);
-      return { result: apply(w, cmd.data, { id: me().id, name: me().name, permissions: a.permissions }) };
+      // Null, as the server answers, because undefined means the command failed.
+      return { result: apply(w, cmd.data, { id: me().id, name: me().name, permissions: a.permissions }) ?? null };
     },
     async account(input) {
       const cmd = AccountCommand.safeParse(input);

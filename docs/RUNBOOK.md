@@ -4,6 +4,19 @@
 
 **Settings.** All in `.env.example`. Away from localhost, the app refuses placeholder secrets and ignores `DEMO_MODE`. `pnpm db:seed` refuses to run when `NODE_ENV=production`.
 
+**AI service.** Real clients need one. Set the same values for the web app and the worker, then restart both. The worker prints which service it uses.
+
+| Setting | Amazon Bedrock in Malaysia (chosen) | Claude API directly |
+| --- | --- | --- |
+| `AI_PROVIDER` | `bedrock` | `anthropic` |
+| `AWS_REGION` | `ap-southeast-5` | |
+| `AI_MODEL` | `global.anthropic.claude-opus-5-6`, or the exact name shown in the Bedrock console | leave empty for `claude-opus-5-6` |
+| Sign-in | An AWS role or keys allowed to call that model | `ANTHROPIC_API_KEY` |
+
+With Bedrock, saved data and logs stay in the Malaysia region and text may be processed briefly in other countries. Claude Opus 5.6 needs 30-day data retention switched on, on either service. Never put keys in the repository.
+
+**A website can't be read.** The Brand brain screen says why. The crawler obeys robots.txt, reads at most 50 pages, and refuses private network addresses, unusual ports, very large files and long redirect chains. The worker needs outbound web access.
+
 **Processes.** `apps/studio` serves the web app and `apps/worker` runs jobs. `/healthz` answers when the web app is up. It doesn't check the database.
 
 **Database change.** Edit `packages/db/src/schema.ts`, run `pnpm db:generate`, add the policy for any new table, then `pnpm db:migrate`.

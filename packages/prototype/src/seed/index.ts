@@ -5,6 +5,9 @@ import type { Command } from "../commands.ts";
 import type { Context, Records, State } from "../types.ts";
 import type { SeedBrand } from "./brands.ts";
 
+import { PEOPLE } from "./people.ts";
+import { cards, localDate } from "../work.ts";
+
 export { BRANDS } from "./brands.ts";
 export * from "./people.ts";
 
@@ -110,6 +113,29 @@ export function seedWorkspace(seed: SeedBrand, now: Date, people: { approver: { 
     const v = current.variant[post.id]!;
     if (v.content.type === "post") v.content.disclosure.commercial = null;
     refresh(current, v, now);
+  }
+
+  // Work with owners and dates. One pack is late, so the dashboard has something to show.
+  const makerId = PEOPLE.find((p) => p.name === people.maker)?.id ?? null;
+  const team = cards(current).filter((x) => x.step !== "out");
+  team.forEach(({ unitId, step }, i) => {
+    if (i % 4 === 3) return;
+    current.task[unitId] = { id: unitId, assigneeId: step === "approve" || step === "check" ? (i % 2 ? makerId : people.approver.id) : makerId, due: localDate(days([-1, 2, 4][i % 3]!)), priority: i === 0 ? "high" : "normal" };
+  });
+  current.workflow.workflow = { id: "workflow", internalCheck: seed.slug === "champs", ownerId: makerId, dueDays: 5 };
+  if (seed.slug === "champs") {
+    const waiting = Object.values(current.variant).filter((v) => v.status === "needs_review" && !v.issues.some((i) => i.severity === "block"));
+    const passed = new Set([...new Set(waiting.map((v) => v.packId))].slice(0, 3));
+    act({ type: "workflow.check", items: waiting.filter((v) => passed.has(v.packId)).map((v) => ({ variantId: v.id, contentHash: v.contentHash })) }, days(-1));
+    for (const v of Object.values(current.variant)) if (v.checked) v.checked.by = people.maker;
+  }
+  // One output that didn't get written, to try again from the dashboard.
+  if (seed.slug === "flavettes") {
+    const lost = Object.values(current.variant).filter((v) => v.status === "needs_review" && v.content.type === "post").at(-1);
+    if (lost) {
+      delete current.variant[lost.id];
+      current.run.r0 = { id: "r0", campaignId: lost.campaignId, scope: "rest", status: "done", startedAt: days(-1).toISOString(), items: [{ unitId: lost.signalUnitId, channel: lost.channel, status: "failed", error: "The writer didn't answer in time." }] };
+    }
   }
 
   // Simulated results. The numbers are made up and the screens say so.

@@ -86,11 +86,21 @@ export const PageOverrides = z.object({
 });
 export type PageOverrides = z.infer<typeof PageOverrides>;
 
+/** How a picture is laid out. Colours come from the brand only, so every choice stays on brand. */
+export const CreativeDesign = z.object({
+  text: z.string().max(120),
+  background: z.enum(["main", "deep", "tint", "accent"]),
+  layout: z.enum(["top", "middle", "bottom"]),
+  picture: z.boolean(),
+}).partial();
+export type CreativeDesign = z.infer<typeof CreativeDesign>;
+
 export const AdCreative = z.object({
   type: z.literal("ad"),
   format: z.enum(["search", "image", "chat"]),
   fields: z.record(z.string(), z.union([z.string(), z.array(z.string())])),
   destination: z.string(),
+  design: CreativeDesign.optional(),
 });
 export type AdCreative = z.infer<typeof AdCreative>;
 
@@ -101,6 +111,7 @@ export const SocialPost = z.object({
   caption: z.string(),
   slides: z.array(z.string()).optional(),
   hashtags: z.array(z.string()),
+  design: CreativeDesign.optional(),
   /** null means nobody has decided yet, which blocks publishing (SOC-06). */
   disclosure: z.object({ ai: z.boolean().nullable(), commercial: z.boolean().nullable() }),
 });
