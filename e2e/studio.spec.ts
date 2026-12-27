@@ -93,8 +93,10 @@ test("each studio edits in place, saves, and sends the output back to review", a
     await page.keyboard.type("Fresh hair every day");
     await page.locator("main h1").first().click();
     await expect(page.getByText("Saved. This version needs approval.")).toBeVisible();
+    // The message can be left over from the studio before, so wait for the saved version itself.
+    await expect.poll(async () => (await state()).variant[before.id]!.version, studio).toBe(before.version + 1);
     const after = (await state()).variant[before.id]!;
-    expect(after, studio).toMatchObject({ status: "needs_review", version: before.version + 1 });
+    expect(after.status, studio).toBe("needs_review");
     expect(JSON.stringify(after.content)).toContain("Fresh hair every day");
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await expect(page.getByRole("button", { name: "Redo", exact: true })).toBeEnabled();
