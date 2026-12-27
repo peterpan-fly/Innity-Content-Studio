@@ -324,6 +324,19 @@ export const workspaceRecord = pgTable(
   (t) => [primaryKey({ columns: [t.workspaceId, t.kind, t.id] })],
 );
 
+/** Keys for a client's own store, encrypted. The app can write them but never read them back; only the worker can. */
+export const storeKey = pgTable(
+  "store_key",
+  {
+    workspaceId: workspaceId(),
+    channel: text("channel").notNull(),
+    sealed: text("sealed").notNull(),
+    addedBy: uuid("added_by").references(() => user.id),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.channel] })],
+);
+
 /** INV-10: the stored answer to a write, so a repeat returns it instead of writing twice. */
 export const idempotencyRecord = pgTable(
   "idempotency_record",

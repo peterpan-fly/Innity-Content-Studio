@@ -28,7 +28,7 @@ export function isPublicAddress(address: string): boolean {
 }
 
 /** Checks the address that is really connected to, so a name can't change its answer after the check. */
-const publicLookup: LookupFunction = (hostname, options, done) =>
+export const publicLookup: LookupFunction = (hostname, options, done) =>
   dnsLookup(hostname, { ...options, all: true }, (error, found) => {
     if (error) return done(error, "", 4);
     if (!found.length || found.some((a) => !isPublicAddress(a.address))) return done(new CrawlError(`${hostname} isn't a public website address.`), "", 4);
@@ -36,7 +36,7 @@ const publicLookup: LookupFunction = (hostname, options, done) =>
     done(null, found[0]!.address, found[0]!.family);
   });
 
-function checkUrl(url: URL, limits: FetchLimits): boolean {
+export function checkUrl(url: URL, limits: FetchLimits): boolean {
   if (url.protocol !== "http:" && url.protocol !== "https:") throw new CrawlError("Only web addresses can be read.");
   if (url.username || url.password) throw new CrawlError("A web address with a password in it can't be read.");
   if (limits.allowPrivate?.includes(url.host)) return true;

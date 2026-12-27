@@ -29,7 +29,7 @@ const createServer = () => {
   const ai = aiStatus(process.env);
   return {
     auth: createAuth(),
-    core: createCore({ db: createAppDb(requireEnv("DATABASE_URL")), inviteSecret: secret("INVITE_SECRET"), baseUrl: requireEnv("BETTER_AUTH_URL"), model: ai.ready ? createModel(ai.config) : null }),
+    core: createCore({ db: createAppDb(requireEnv("DATABASE_URL")), inviteSecret: secret("INVITE_SECRET"), baseUrl: requireEnv("BETTER_AUTH_URL"), model: ai.ready ? createModel(ai.config) : null, storeSecret: process.env.CHANNEL_SECRET_KEY ? secret("CHANNEL_SECRET_KEY") : null }),
   };
 };
 

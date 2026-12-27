@@ -3,6 +3,7 @@ import { CHANNEL_NAME, allText, asSeen, creditCost, findClaims, findIssues, isAd
 import type { Command } from "./commands.ts";
 import { compose, matchProduct } from "./compose.ts";
 import { decidePrompts, importAccounts, importAds, importBrief, importPrompts } from "./import.ts";
+import { PRODUCT_NEEDS, isProductCommand, runProduct } from "./products.ts";
 import { isChecked, runWork, startTasks, workflowOf } from "./work.ts";
 import type { BlockData, Campaign, Context, Effects, Kind, Records, State } from "./types.ts";
 
@@ -12,6 +13,7 @@ type Status = V["status"];
 
 export const KINDS: Kind[] = [
   "brand", "crawl", "evidence", "note", "suggestion", "campaign", "base_page", "unit", "variant", "approval", "published", "run",
+  "item", "listing", "shop", "feed", "sync",
   "post_slot", "connection", "changeset", "export", "result", "visibility", "domain", "review_link", "token", "webhook", "settings", "task", "workflow",
 ];
 export const emptyState = () => Object.fromEntries(KINDS.map((k) => [k, {}])) as unknown as State;
@@ -171,6 +173,7 @@ const NEEDS: Partial<Record<Command["type"], Permission>> = {
   "variant.comment": "view", "page.publish": "publish", "page.unpublish": "publish", "page.rollback": "publish",
   "push.apply": "publish", "post.schedule": "publish", "post.mark": "publish", "domain.add": "admin", "domain.verify": "admin",
   "connection.set": "admin", "settings.update": "admin", "brand.regulated": "admin", "token.create": "admin", "token.revoke": "admin", "webhook.add": "admin",
+  ...PRODUCT_NEEDS,
   "workflow.update": "admin",
 };
 export const permissionFor = (type: Command["type"]): Permission => NEEDS[type] ?? "edit";
@@ -187,11 +190,12 @@ export function run(before: State, cmd: Command, ctx: Context): { state: State; 
     throw new AppError("forbidden", need === "approve" ? "Your role can't approve content here." : need === "admin" ? "Only a workspace admin can do this." : "Your role can't do this here.");
   if (ctx.suspended && cmd.type !== "variant.comment") throw new AppError("forbidden", "This workspace is suspended. Live pages keep serving, and nothing new can be made.");
   const state = structuredClone(before);
-  const effects: Effects = { audit: [], usage: [], runs: [], crawls: [] };
+  const effects: Effects = { audit: [], usage: [], runs: [], crawls: [], syncs: [] };
   const log = (action: string, detail: string) => effects.audit.push({ action, detail });
   const at = ctx.now.toISOString();
   const nameOf = (v: V) => `${CHANNEL_NAME[v.channel]} for ${state.unit[v.signalUnitId]?.name ?? "a removed signal"}`;
   let result: unknown;
+  if (isProductCommand(cmd)) return { state, effects, result: runProduct(state, cmd, ctx, effects) };
 
   switch (cmd.type) {
     // ---- Brand brain

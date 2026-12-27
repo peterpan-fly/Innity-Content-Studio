@@ -7,7 +7,8 @@ Every feature in the [PRD](docs/PRD.md) can be clicked through with four demo cl
 ## What is inside
 
 - **Admin dashboard:** Overview, Approvals, Workflow, Operations and Manage. It covers every brand you can open, or one at a time.
-- **Ads studio, Social post studio and Landing page studio:** click any text in the preview and type. Each has undo, live character counts and the checks beside it.
+- **Landing page studio, Social post studio and Ads studio:** click any text in the preview and type. Each has undo, live character counts and the checks beside it.
+- **Product studio:** the product catalogue, with a checked and approved listing for each online store, Malaysian marketplace, Google Merchant Center and Facebook and Instagram shops.
 - **For each brand:** campaigns, prompts, the brand brain and results.
 
 ## Run it
@@ -47,6 +48,7 @@ The tests wipe `ics_test` each time. They refuse a database without "test" in it
 | `packages/core` | Every server operation, with access checks |
 | `packages/ai` | The AI service, versioned prompts, writers and recorded answers for tests |
 | `packages/crawler` | Reads public websites safely |
+| `packages/commerce` | Connections to clients' own Shopify and WooCommerce stores |
 | `packages/prototype` | The content rules and the demo writers, shared by server and browser |
 | `packages/studio-ui` | The screens |
 | `packages/db` | Tables, row-level security, database roles |

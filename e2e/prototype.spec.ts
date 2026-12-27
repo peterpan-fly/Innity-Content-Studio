@@ -8,7 +8,7 @@ test("the clickable prototype keeps changes, switches person and starts again", 
   expect(fileURLToPath(FILE)).toContain("prototype.html");
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  for (const screen of ["all-approvals", "all-workflow", "all-operations", "all-manage", "all-ads", "all-posts", "all-pages"]) {
+  for (const screen of ["all-approvals", "all-workflow", "all-operations", "all-manage", "all-ads", "all-posts", "all-pages", "all-products", "champs-channels"]) {
     await page.goto(`${FILE}#${screen}`);
     await expect(page.locator("main h1").first(), screen).toBeVisible();
   }

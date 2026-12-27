@@ -9,6 +9,7 @@ export const serverEnv = {
   BETTER_AUTH_SECRET: "only-for-the-browser-tests-0123456789",
   INVITE_SECRET: "only-for-the-browser-tests-9876543210",
   DEMO_MODE: "1",
+  CHANNEL_SECRET_KEY: "only-for-the-browser-tests-5678901234",
   // Real clients read the made-up site in fixtures/site and get recorded AI answers.
   AI_PROVIDER: "recorded",
   CRAWL_TEST_HOST: "127.0.0.1:4310",

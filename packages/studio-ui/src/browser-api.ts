@@ -17,7 +17,7 @@ interface Ws {
 interface Store { v: number; me: string; ws: Ws[]; n: number }
 
 const KEY = "ics-prototype-2";
-const VERSION = 3;
+const VERSION = 4;
 const HOUR = 3_600_000;
 
 function fresh(): Store {

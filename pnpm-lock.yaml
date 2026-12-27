@@ -17,6 +17,9 @@ importers:
       '@ics/ai':
         specifier: workspace:*
         version: link:packages/ai
+      '@ics/commerce':
+        specifier: workspace:*
+        version: link:packages/commerce
       '@ics/core':
         specifier: workspace:*
         version: link:packages/core
@@ -190,6 +193,18 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
 
+  packages/commerce:
+    dependencies:
+      '@ics/crawler':
+        specifier: workspace:*
+        version: link:../crawler
+      '@ics/prototype':
+        specifier: workspace:*
+        version: link:../prototype
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+
   packages/core:
     dependencies:
       '@ics/adapters':
@@ -198,6 +213,9 @@ importers:
       '@ics/ai':
         specifier: workspace:*
         version: link:../ai
+      '@ics/commerce':
+        specifier: workspace:*
+        version: link:../commerce
       '@ics/crawler':
         specifier: workspace:*
         version: link:../crawler

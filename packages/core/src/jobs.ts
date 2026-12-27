@@ -1,19 +1,26 @@
 import { randomUUID } from "node:crypto";
+import { StoreKeys, openStore, sealedFor, unseal, type ConnectorOptions } from "@ics/commerce";
 import { ModelError, analyseSite, writeBrief, writeContent, type Brief, type Model } from "@ics/ai";
 import { CrawlError, crawl, type CrawlOptions } from "@ics/crawler";
 import { schema, type Tx } from "@ics/db";
+import { and, eq } from "drizzle-orm";
 import { LostLease, type Handler, type JobContext } from "@ics/jobs";
-import { CRAWL_CREDITS, finishRun, run, slotsFor, usageFor, type Context, type Effects, type State } from "@ics/prototype";
+import { CRAWL_CREDITS, SALES_CHANNELS, entryFor, finishRun, finishSend, listingBlockers, listingId, mergeItems, refreshListing, run, slotsFor, usageFor, type Context, type Effects, type Incoming, type State } from "@ics/prototype";
 import { addWritten, applyProfile, assignmentFor, brandData, briefFaults, draftFaults, questionsFor, saveBrief, savedBrief } from "./live.ts";
 import { loadState, lockWorkspace, recordUsage, saveState } from "./state.ts";
 
 export const GENERATE = "generate";
 export const CRAWL = "crawl";
+export const SYNC = "sync";
+/** Enough for a first version, and a stop for a store that never says it has finished. */
+const MOST_PRODUCTS = 5000;
 
 export interface JobServices {
   /** null when no AI service is set up. Demo clients never use it. */
   model: Model | null;
   crawl?: CrawlOptions;
+  storeSecret?: string | null;
+  stores?: ConnectorOptions;
 }
 const NOT_SET_UP = "No AI service is set up on this server. An administrator needs to add one in the server settings.";
 const wordsFor = (e: unknown) => {
@@ -88,6 +95,74 @@ export function createJobHandlers(services: JobServices): Record<string, Handler
           const c = state.crawl[crawlId];
           if (c) Object.assign(c, { status: "failed", finishedAt: new Date().toISOString(), error });
           note.audit.push({ action: "brand.crawl_failed", detail: error });
+          return null;
+        }));
+        return { error };
+      }
+    },
+
+    /** Sends approved listings to a real client's store, or brings its products in. */
+    async [SYNC](input, ctx) {
+      const { syncId } = input as { syncId: string };
+      const { workspaceId } = ctx.job;
+      const at = () => new Date().toISOString();
+      const sync = (await ctx.tx((tx) => loadState(tx, workspaceId))).sync[syncId];
+      if (!sync || sync.status !== "running") return null;
+      const { channel } = sync;
+      const shop = SALES_CHANNELS[channel].name;
+      try {
+        return await ctx.keepAlive(async () => {
+          const [row] = await ctx.tx((tx) => tx.select().from(schema.storeKey).where(and(eq(schema.storeKey.workspaceId, workspaceId), eq(schema.storeKey.channel, channel))));
+          if (!row || !services.storeSecret) throw new CrawlError(`${shop} is no longer connected.`);
+          const store = openStore(StoreKeys.parse(unseal(services.storeSecret, sealedFor(workspaceId, channel), row.sealed)), services.stores);
+          if (sync.direction === "bring_in") {
+            const found: Incoming[] = [];
+            let next: string | undefined;
+            do {
+              const page = await store.read(next);
+              found.push(...page.items);
+              next = page.next;
+            } while (next && found.length < MOST_PRODUCTS);
+            return ctx.step("save", (tx) => change(tx, workspaceId, (state, note) => {
+              const done = mergeItems(state, { newId: contextFor(ctx.job, "", true).newId, now: new Date() }, found, shop);
+              const left = done.problems.length ? ` ${done.problems.length} left out. The first: ${done.problems[0]}` : "";
+              if (state.sync[syncId]) Object.assign(state.sync[syncId], { status: "done", finishedAt: at(), note: `Read ${found.length} products with a product code: ${done.added} added, ${done.updated} updated.${left}${next ? ` Only the first ${MOST_PRODUCTS} were read.` : ""}` });
+              note.audit.push({ action: "shop.brought_in", detail: `${done.added} added, ${done.updated} updated from ${shop}` });
+              return null;
+            }));
+          }
+          // A wrong key fails once here, instead of once for every product.
+          await store.check();
+          for (const { itemId } of sync.items.filter((i) => i.status === "queued")) {
+            // Read again just before sending: only the exact version somebody approved may go out.
+            const ready = await ctx.tx(async (tx) => {
+              const state = await loadState(tx, workspaceId);
+              const [item, l] = [state.item[itemId], state.listing[listingId(itemId, channel)]];
+              if (!item || !l || item.status !== "active") return null;
+              refreshListing(state, l);
+              return listingBlockers(state, l).length ? null : { entry: entryFor(item, l), contentHash: l.contentHash };
+            });
+            const result = !ready ? { ok: false as const, error: "It changed after you pressed send. Approve it again." }
+              : await store.send(ready.entry).then((r) => ({ ok: true as const, ...r, contentHash: ready.contentHash }), (e: unknown) => ({ ok: false as const, error: wordsFor(e) }));
+            await ctx.step(`send:${itemId}`, (tx) => change(tx, workspaceId, (state) => {
+              if (state.sync[syncId]) finishSend(state, state.sync[syncId], itemId, result, at());
+              return null;
+            }));
+          }
+          return ctx.step("done", (tx) => change(tx, workspaceId, (state, note) => {
+            const items = state.sync[syncId]?.items ?? [];
+            const failed = items.filter((i) => i.status === "failed").length;
+            note.audit.push({ action: "shop.sent", detail: `${items.length - failed} sent to ${shop}, ${failed} failed` });
+            return null;
+          }));
+        });
+      } catch (e) {
+        if (e instanceof LostLease) throw e;
+        const error = wordsFor(e);
+        await ctx.step("failed", (tx) => change(tx, workspaceId, (state, note) => {
+          const now = state.sync[syncId];
+          if (now) Object.assign(now, { status: "failed", finishedAt: at(), note: error, items: now.items.map((i) => (i.status === "queued" ? { ...i, status: "failed", message: "Not sent" } : i)) });
+          note.audit.push({ action: "shop.sync_failed", detail: `${shop}: ${error}` });
           return null;
         }));
         return { error };

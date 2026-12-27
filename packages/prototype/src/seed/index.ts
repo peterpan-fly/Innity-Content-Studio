@@ -7,6 +7,7 @@ import type { SeedBrand } from "./brands.ts";
 
 import { PEOPLE } from "./people.ts";
 import { cards, localDate } from "../work.ts";
+import { seedProducts } from "./products.ts";
 
 export { BRANDS } from "./brands.ts";
 export * from "./people.ts";
@@ -167,5 +168,6 @@ export function seedWorkspace(seed: SeedBrand, now: Date, people: { approver: { 
   current.suggestion.s1 = { id: "s1", text: `Write “${seed.name}” with a capital letter, never in all caps.`, reason: "Reviewers made this edit three times.", status: "open" };
   current.token.t1 = { id: "t1", name: "Reporting agent", scopes: ["results:read", "variants:read"], createdAt: days(-6).toISOString(), lastUsed: days(-0.2).toISOString(), revoked: false };
   current.webhook.w1 = { id: "w1", url: "https://hooks.example.com/content-studio", events: ["variant.approved", "page.published"], lastDelivery: days(-0.4).toISOString() };
+  seedProducts(seed, () => current, act, days);
   return current;
 }

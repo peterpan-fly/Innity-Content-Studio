@@ -12,6 +12,8 @@ export interface StudioApi {
   session(): Promise<Session>;
   workspace(id: string): Promise<WorkspaceData>;
   command(id: string, cmd: Command): Promise<{ result: unknown }>;
+  /** Connects or disconnects a real client's store. Absent in the browser, which never takes keys. */
+  store?(id: string, body: Record<string, unknown>): Promise<unknown>;
   account(cmd: AccountCommand): Promise<unknown>;
   /** Sample people to look through the product as. Absent in production. */
   people?: SamplePerson[];
@@ -33,6 +35,7 @@ export function createServerApi(opts: Pick<StudioApi, "people" | "become" | "sig
     session: () => call("/session"),
     workspace: (id) => call(`/workspaces/${id}`),
     command: (id, cmd) => call(`/workspaces/${id}/commands`, cmd),
+    store: (id, body) => call(`/workspaces/${id}/stores`, body),
     account: (cmd) => call("/account", cmd),
     ...opts,
   };

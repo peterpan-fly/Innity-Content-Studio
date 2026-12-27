@@ -135,7 +135,7 @@ test("an invited person makes an account and joins one brand", async ({ page, br
   await context.close();
 });
 
-const SCREENS = ["home", "all-approvals", "all-decisions", "all-workflow", "all-operations", "all-manage", "all-ads", "all-posts", "all-pages", "flavettes-approvals-fix", "champs-workflow", "flavettes-operations", "champs-rules", "eyeglo-ads", "eyeglo-posts", "eyeglo-pages", "eyeglo-pages-original", "flavettes-overview", "champs-brand", "eyeglo-page", "champs-campaigns-cca", "eyeglo-prompts", "champs-review", "flavettes-pack-ufa4", "iroro-publish", "eyeglo-calendar", "champs-results", "flavettes-connections", "champs-people", "iroro-account"];
+const SCREENS = ["home", "all-approvals", "all-decisions", "all-workflow", "all-operations", "all-manage", "all-ads", "all-posts", "all-pages", "all-products", "flavettes-products", "eyeglo-channels", "flavettes-approvals-fix", "champs-workflow", "flavettes-operations", "champs-rules", "eyeglo-ads", "eyeglo-posts", "eyeglo-pages", "eyeglo-pages-original", "flavettes-overview", "champs-brand", "eyeglo-page", "champs-campaigns-cca", "eyeglo-prompts", "champs-review", "flavettes-pack-ufa4", "iroro-publish", "eyeglo-calendar", "champs-results", "flavettes-connections", "champs-people", "iroro-account"];
 for (const [label, width] of [["desktop", 1280], ["phone", 390]] as const)
   test(`every screen is accessible and fits on a ${label}`, async ({ page }) => {
     test.setTimeout(240_000);
@@ -184,4 +184,38 @@ test("BRAND-01: a real client's website becomes a brand profile, and a real clie
   } finally {
     await site.close();
   }
+});
+
+test("Product Studio: import, prepare, approve and publish a feed that only its address opens", async ({ page, browser }) => {
+  await signInAs(page, "Kumar Raj");
+  await page.goto("/#iroro-products");
+  await expect(page.getByRole("heading", { name: "Product studio" })).toBeVisible();
+  await page.getByRole("button", { name: "Import products" }).click();
+  await page.getByLabel("Or paste the rows").fill("SKU,Name,Description,Price,Stock,Link,Image\nE2E-1,Travel hair kit,A small kit for a weekend bag with two bottles inside.,19.90,5,https://shop.example/kit,https://shop.example/kit.jpg");
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  await expect(page.getByText("1 added, 0 updated.")).toBeVisible();
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.getByLabel("Choose Travel hair kit").check();
+  await page.getByRole("button", { name: "Prepare listings" }).click();
+  await page.getByLabel("Shopify").uncheck();
+  await page.getByLabel("TikTok Shop").uncheck();
+  await page.getByRole("button", { name: "Prepare 1 listing" }).click();
+  await page.getByRole("link", { name: "Travel hair kit" }).click();
+  await page.getByRole("button", { name: "Facebook and Instagram shops" }).click();
+  await page.getByRole("button", { name: "Approve this version" }).click();
+  await expect(page.locator(".listing").getByText("Ready to send")).toBeVisible();
+  expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations.map((v) => [v.id, v.nodes[0]!.html])).toEqual([]);
+
+  await page.goto("/#iroro-channels");
+  const row = page.locator(".shops > li").filter({ hasText: "Facebook and Instagram shops" });
+  await row.getByRole("button", { name: "Update the feed" }).click();
+  await expect(page.getByText("The feed is up to date.")).toBeVisible();
+  expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations.map((v) => [v.id, v.nodes[0]!.html])).toEqual([]);
+  await row.getByRole("button", { name: "Feed address" }).click();
+  const address = await row.locator("code").innerText();
+  const visitor = await (await browser.newContext()).newPage();
+  const feed = await visitor.request.get(address);
+  expect(feed.headers()["content-type"]).toContain("text/csv");
+  expect(await feed.text()).toContain("E2E-1");
+  expect((await visitor.request.get(address.slice(0, -1) + "0x")).status()).toBe(404);
 });

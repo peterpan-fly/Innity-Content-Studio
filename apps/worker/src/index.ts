@@ -7,6 +7,7 @@ const db = createWorkerDb(requireEnv("WORKER_DATABASE_URL"));
 const ai = aiStatus(process.env);
 const worker = createWorker(db, createJobHandlers({
   model: ai.ready ? createModel(ai.config) : null,
+  storeSecret: process.env.CHANNEL_SECRET_KEY || null,
   // Only the browser tests set this, to read a website on their own machine.
   crawl: { allowPrivate: process.env.CRAWL_TEST_HOST ? [process.env.CRAWL_TEST_HOST] : [] },
 }));

@@ -1,4 +1,6 @@
-import type { Channel, Evidence, Permission, PromptOutcomeType, SignalUnit, Variant } from "@ics/schemas";
+import type { Channel, Evidence, Issue, Permission, PromptOutcomeType, SignalUnit, Variant } from "@ics/schemas";
+import type { SalesChannel } from "./channels.ts";
+import type { ItemFields } from "./products.ts";
 
 /** Every record is stored as one row, keyed by workspace, kind and id. */
 export interface Records {
@@ -25,6 +27,12 @@ export interface Records {
   token: { id: string; name: string; scopes: string[]; createdAt: string; lastUsed: string | null; revoked: boolean };
   webhook: { id: string; url: string; events: string[]; lastDelivery: string | null };
   settings: Settings;
+  /** Product Studio: the catalogue, one listing for each product and channel, and where they go. */
+  item: Item;
+  listing: Listing;
+  shop: Shop;
+  feed: Feed;
+  sync: Sync;
   task: Task;
   workflow: Workflow;
 }
@@ -287,6 +295,65 @@ export interface Settings {
   consentRequired: boolean;
 }
 
+/** One product people can buy. Money is in sen. */
+export interface Item extends ItemFields {
+  id: string;
+  status: "active" | "archived";
+  /** Where it first came from. */
+  from: string;
+  updatedAt: string;
+}
+export interface Listing {
+  id: string;
+  itemId: string;
+  channel: SalesChannel;
+  title: string;
+  description: string;
+  version: number;
+  /** Covers the words and every product fact a shopper sees, but not stock. */
+  contentHash: string;
+  issues: Issue[];
+  status: "needs_review" | "approved" | "rejected";
+  approval?: { contentHash: string; userId: string; by: string; at: string; reason?: string };
+  regulatoryRef?: { value: string; contentHash: string };
+  sent?: { contentHash: string; at: string; externalId?: string };
+  /** Why the last send failed. */
+  problem?: string;
+  updatedAt: string;
+  updatedBy: string;
+}
+/** The id is the channel. Keys are never kept here: they are sealed in their own table. */
+export interface Shop {
+  id: SalesChannel;
+  status: "on" | "off";
+  account: string;
+  since: string | null;
+}
+export interface FeedEntry {
+  id: string; title: string; description: string; link: string; images: string[]; price: number; salePrice: number | null; inStock: boolean; stock: number | null;
+  brand: string; gtin: string; group: string; option: string; size: string; category: string; registration: string;
+}
+/** What a platform reads from the feed address: approved listings only. */
+export interface Feed {
+  id: string;
+  token: string;
+  brand: string;
+  site: string;
+  entries: FeedEntry[];
+  publishedAt: string | null;
+}
+export interface Sync {
+  id: string;
+  channel: SalesChannel;
+  direction: "send" | "bring_in";
+  status: "running" | "done" | "failed";
+  startedAt: string;
+  finishedAt?: string;
+  by: string;
+  note?: string;
+  items: { itemId: string; name: string; status: "queued" | "done" | "failed"; message?: string }[];
+}
+
 export interface Actor {
   id: string | null;
   name: string;
@@ -312,5 +379,7 @@ export interface Effects {
   runs: string[];
   /** Real websites to read in the background. */
   crawls: string[];
+  /** Stores to send products to, or read them from, in the background. */
+  syncs: string[];
 }
 export type { PromptOutcomeType };
