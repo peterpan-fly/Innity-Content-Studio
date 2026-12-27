@@ -24,5 +24,5 @@ export default async function Page({ params }: Props) {
   const p = await load(workspace, page);
   if (!p) notFound();
   const updated = new Date(p.publishedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kuala_Lumpur" });
-  return <main><LandingPage brandName={p.brandName} theme={p.theme} blocks={p.blocks} answer={p.purpose === "answer"} updated={updated} /></main>;
+  return <main><LandingPage brandName={p.brandName} theme={p.theme} blocks={p.blocks} answer={p.purpose === "answer"} updated={updated} pictureUrl={(id) => `/p/${encodeURIComponent(workspace)}/${encodeURIComponent(page)}/pictures/${encodeURIComponent(id)}`} /></main>;
 }

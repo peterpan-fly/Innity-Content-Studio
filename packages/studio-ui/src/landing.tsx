@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import type { Block, Theme } from "@ics/prototype";
-import { ProductArt } from "./art.tsx";
+import { MadePicture, ProductArt, type PictureUrl } from "./art.tsx";
 
 export interface LandingProps {
   brandName: string;
@@ -9,6 +9,8 @@ export interface LandingProps {
   blocks: Block[];
   answer?: boolean;
   updated?: string;
+  /** Where a made picture is read from. The studio and public pages use different addresses. */
+  pictureUrl?: PictureUrl;
   /** Marks the blocks this variant changed. */
   changed?: Set<string>;
   /** The landing page studio passes these to make the words and sections editable in place. */
@@ -22,17 +24,17 @@ export interface LandingProps {
 }
 
 /** A published page. Uses no hooks, so the server sends complete, readable HTML (PAGE-05). */
-export function LandingPage({ brandName, theme, headingFont, blocks, answer, updated, changed, edit }: LandingProps) {
+export function LandingPage({ brandName, theme, headingFont, blocks, answer, updated, pictureUrl, changed, edit }: LandingProps) {
   const style = { "--main": theme.main, "--deep": theme.deep, "--tint": theme.tint, "--accent": theme.accent, "--on": theme.onMain, "--head": headingFont ? `"${headingFont}"` : "inherit" } as CSSProperties;
   return (
     <div className={`lp ${answer ? "lp-answer" : ""}`} style={style}>
       <div className="lp-nav"><b>{brandName}</b><span>Products</span><span>Where to buy</span></div>
-      {blocks.map((b, n) => <section key={b.id} id={`lp-${b.id}`} className={`lp-${b.type} ${changed?.has(b.id) ? "lp-changed" : ""} ${edit?.selected === b.id ? "lp-selected" : ""}`}>{edit?.selected === b.id && edit.sectionTools(b, n)}<BlockView block={b} theme={theme} brandName={brandName} answer={answer} updated={updated} edit={edit} /></section>)}
+      {blocks.map((b, n) => <section key={b.id} id={`lp-${b.id}`} className={`lp-${b.type} ${changed?.has(b.id) ? "lp-changed" : ""} ${edit?.selected === b.id ? "lp-selected" : ""}`}>{edit?.selected === b.id && edit.sectionTools(b, n)}<BlockView block={b} theme={theme} brandName={brandName} answer={answer} updated={updated} pictureUrl={pictureUrl} edit={edit} /></section>)}
     </div>
   );
 }
 
-function BlockView({ block, theme, brandName, answer, updated, edit }: { block: Block; theme: Theme; brandName: string; answer?: boolean; updated?: string; edit?: LandingProps["edit"] }) {
+function BlockView({ block, theme, brandName, answer, updated, pictureUrl, edit }: { block: Block; theme: Theme; brandName: string; answer?: boolean; updated?: string; pictureUrl?: PictureUrl; edit?: LandingProps["edit"] }) {
   const { type, data: d } = block;
   const text = edit?.forBlock(block);
   const t = (k: "headline" | "subhead" | "title" | "text" | "cta", label: string, long?: boolean) => (text && d[k] !== undefined ? text([k], d[k], label, long) : d[k]);
@@ -49,7 +51,7 @@ function BlockView({ block, theme, brandName, answer, updated, edit }: { block: 
             {answer && updated && <small>Updated {updated}. This is general information, not medical advice.</small>}
             <span className="lp-btn">{t("cta", "Button")}</span>
           </div>
-          <ProductArt theme={theme} label={brandName} />
+          {d.image ? <MadePicture image={d.image} url={pictureUrl} theme={theme} label={brandName} /> : <ProductArt theme={theme} label={brandName} />}
         </>
       );
     case "steps":

@@ -86,12 +86,17 @@ export const PageOverrides = z.object({
 });
 export type PageOverrides = z.infer<typeof PageOverrides>;
 
+/** A picture that was made for this output. Its bytes are stored apart, under the same id. */
+export const ImageRef = z.object({ id: z.string().regex(/^[\w-]{1,60}$/), alt: z.string().max(300) });
+export type ImageRef = z.infer<typeof ImageRef>;
+
 /** How a picture is laid out. Colours come from the brand only, so every choice stays on brand. */
 export const CreativeDesign = z.object({
   text: z.string().max(120),
   background: z.enum(["main", "deep", "tint", "accent"]),
   layout: z.enum(["top", "middle", "bottom"]),
   picture: z.boolean(),
+  image: ImageRef,
 }).partial();
 export type CreativeDesign = z.infer<typeof CreativeDesign>;
 

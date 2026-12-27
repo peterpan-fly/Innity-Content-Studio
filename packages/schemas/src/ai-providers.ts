@@ -21,6 +21,11 @@ export interface AiProvider {
   exampleModel?: string;
   /** Fixed addresses to choose from. The first is the default. */
   places?: AiPlace[];
+  /**
+   * Set when it can also make pictures. `models` are the names to look for in a key's own list, best
+   * first. An empty list means the admin has to name the model.
+   */
+  images?: { models: string[]; source: string };
   /** The admin types the address, which must end in one of these. An empty list allows any public address. */
   address?: { hint: string; endsWith: string[] };
 }
@@ -42,6 +47,7 @@ export const AI_PROVIDERS: Record<AiProviderId, AiProvider> = {
     name: "OpenAI (GPT)", speaks: "responses", keptInMalaysia: false, exampleModel: "gpt-6.3-astra",
     where: "Not tied to a country. Text is kept for up to 30 days to check for abuse, and isn't used for training unless you agree.",
     source: "https://developers.openai.com/api/docs/guides/data-residency.md",
+    images: { models: ["gpt-image-2.6-flare", "gpt-image-2.5-flare", "gpt-image-2.6-sunburst", "gpt-image-2.5-sunburst"], source: "https://developers.openai.com/api/docs/guides/image-generation" },
     places: [
       { id: "global", label: "No fixed country", baseUrl: "https://api.openai.com/v1" },
       { id: "sg", label: "Singapore (your OpenAI project must be set to it)", baseUrl: "https://sg.api.openai.com/v1", where: "Kept in Singapore, but may be worked on in other countries. Your OpenAI project must be set to Singapore." },
@@ -53,12 +59,14 @@ export const AI_PROVIDERS: Record<AiProviderId, AiProvider> = {
     name: "Microsoft Azure (GPT and others)", speaks: "responses", keptInMalaysia: false,
     where: "Depends on the Azure region and the kind of deployment you made. Check both in the Azure portal.",
     source: "https://learn.microsoft.com/en-us/azure/foundry/openai/api-version-lifecycle",
+    images: { models: [], source: "https://learn.microsoft.com/azure/ai-services/openai/how-to/dall-e" },
     address: { hint: "https://your-resource.openai.azure.com/openai/v1", endsWith: [".openai.azure.com", ".services.ai.azure.com"] },
   },
   gemini: {
     name: "Google (Gemini)", speaks: "chat", keptInMalaysia: false,
     where: "May be kept for a short time in any country where Google has facilities. With a free key, Google uses the text to improve its products and people may read it. Use a paid key only.",
     source: "https://ai.google.dev/gemini-api/terms",
+    images: { models: ["gemini-3.1-flash-image", "gemini-3-pro-image", "gemini-3.1-flash-lite-image"], source: "https://ai.google.dev/gemini-api/docs/generate-content/image-generation" },
     places: [{ id: "global", label: "No fixed country", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai" }],
   },
   mistral: {
@@ -75,6 +83,7 @@ export const AI_PROVIDERS: Record<AiProviderId, AiProvider> = {
     name: "xAI (Grok)", speaks: "responses", keptInMalaysia: false, exampleModel: "grok-4.7",
     where: "Not tied to a country. Text is kept for 30 days to check for abuse, and isn't used for training without permission.",
     source: "https://docs.grok.com/developers/faq/security",
+    images: { models: ["grok-imagine-image-2.0"], source: "https://docs.grok.com/developers/rest-api-reference/inference/images.md" },
     places: [
       { id: "global", label: "No fixed country", baseUrl: "https://api.grok.com/v1" },
       { id: "us", label: "United States", baseUrl: "https://us.api.grok.com/v1", where: "Worked on and kept in the United States for 30 days. Costs 10% more." },
@@ -96,6 +105,7 @@ export const AI_PROVIDERS: Record<AiProviderId, AiProvider> = {
     name: "OpenRouter (many models)", speaks: "chat", keptInMalaysia: false,
     where: "Passes text on to whichever company runs the model, so the country depends on that company. OpenRouter itself doesn't keep the text unless you agree.",
     source: "https://openrouter.ai/docs/faq",
+    images: { models: ["openai/gpt-image-2", "google/gemini-2.5-flash-image"], source: "https://openrouter.ai/docs/api/api-reference/images/generate-an-image.md" },
     places: [
       { id: "global", label: "No fixed country", baseUrl: "https://openrouter.ai/api/v1" },
       { id: "eu", label: "Europe", baseUrl: "https://eu.openrouter.ai/api/v1", where: "Passed on only to companies running the model in Europe. Account and billing details may be kept in the United States." },
@@ -104,7 +114,10 @@ export const AI_PROVIDERS: Record<AiProviderId, AiProvider> = {
   other: {
     name: "Another service that works like OpenAI", speaks: "chat", keptInMalaysia: false,
     where: "Ask the provider where it works on text, how long it keeps it and whether it trains on it.",
+    images: { models: [], source: "https://developers.openai.com/api/reference/resources/images/methods/generate.md" },
     address: { hint: "https://ai.example.com/v1", endsWith: [] },
   },
 };
 export const placeOf = (provider: AiProviderId, place?: string) => { const all = AI_PROVIDERS[provider].places; return all?.find((p) => p.id === place) ?? all?.[0]; };
+/** The providers that can make pictures. */
+export const IMAGE_PROVIDER_IDS = AI_PROVIDER_IDS.filter((id) => AI_PROVIDERS[id].images);

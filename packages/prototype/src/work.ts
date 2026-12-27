@@ -2,9 +2,10 @@ import type { Issue } from "@ics/schemas";
 import { AppError, type Channel, type VariantContent } from "@ics/schemas";
 import { specs, type Spec } from "@ics/platform-specs";
 import { needsNumber } from "./approval.ts";
-import { CHANNEL_NAME, creditCost, isAd, isBlocked } from "./checks.ts";
+import { CHANNEL_NAME, isAd, isBlocked } from "./checks.ts";
 import type { Command } from "./commands.ts";
-import { baseChanged, channelsFor, editContent, isApproved, moveTo, publishBlockers, refresh, slotsFor } from "./engine.ts";
+import { drawsByItself, outputCost } from "./pictures.ts";
+import { baseChanged, channelsFor, editContent, isApproved, moveTo, publishBlockers, refresh } from "./engine.ts";
 import type { Block, BlockType, Context, Effects, Records, State, Workflow } from "./types.ts";
 
 type V = Records["variant"];
@@ -99,7 +100,7 @@ export function runWork(state: State, cmd: WorkCommand, ctx: Context, effects: E
   const variant = (id: string) => need(state.variant[id], "variant");
   const nameOf = (v: V) => `${CHANNEL_NAME[v.channel]} for ${state.unit[v.signalUnitId]?.name ?? "a removed signal"}`;
   const startRun = (campaignId: string, items: { unitId: string; channel: Channel }[]) => {
-    const cost = items.reduce((n, i) => n + creditCost(i.channel) * slotsFor(i.channel), 0);
+    const cost = outputCost(items.map((i) => i.channel), drawsByItself(state, ctx.canDraw));
     if (cost > ctx.creditsLeft) throw new AppError("limit", `This needs ${cost} credits and ${Math.max(0, ctx.creditsLeft)} are left this month.`);
     if (Object.values(state.run).some((r) => r.campaignId === campaignId && r.status === "running")) throw new AppError("conflict", "This campaign is already generating. Try again when it finishes.");
     if (ctx.live && !state.brand.brand!.crawledAt && !Object.keys(state.evidence).length) throw new AppError("conflict", "Read the website or add some evidence first, so the writers have real facts to work from.");

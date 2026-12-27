@@ -27,9 +27,27 @@ test("the clickable prototype keeps changes, switches person and starts again", 
   await page.getByLabel("Innity accepts").check();
   await page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("accepting that text is kept outside Malaysia")).toBeVisible();
+  // One key is enough when its provider also makes pictures.
+  await expect(page.getByText("Turned on by itself, because the AI service's key can make pictures too.")).toBeVisible();
 
   await page.getByRole("button", { name: /^Daniel Wong/ }).click();
   await page.getByRole("button", { name: /^Farah Idris/ }).click();
+  // An accepted plan is written and gets its pictures without another click.
+  await page.goto(`${FILE}#iroro-campaigns`);
+  await page.getByRole("button", { name: "New campaign" }).click();
+  await page.getByLabel("Name").fill("By itself");
+  await page.getByLabel("Goal").fill("First purchase");
+  await page.getByRole("button", { name: "Create" }).click();
+  await page.getByRole("button", { name: "Add signals" }).first().click();
+  await page.getByLabel("Or paste it here").fill("Ad group,Headline\nWeekend hikers,Fresh after the trail");
+  await page.getByRole("button", { name: "Add these" }).click();
+  await page.getByRole("button", { name: "See the signals" }).click();
+  await page.getByRole("button", { name: "Build the plan" }).click();
+  await page.getByRole("button", { name: "Accept and start" }).click();
+  await expect(page.getByText("Everything in this plan has been made.")).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("link", { name: /outputs$/ }).first().click();
+  await expect(page.locator(".photo").first()).toBeVisible({ timeout: 10_000 });
+
   await page.getByRole("button", { name: /^Farah Idris/ }).click();
   await page.getByRole("button", { name: /^Jason Lee/ }).click();
   await expect(page.getByText("You are now Jason Lee.")).toBeVisible();

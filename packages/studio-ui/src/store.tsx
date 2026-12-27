@@ -1,7 +1,7 @@
 /* eslint-disable react-hooks/refs -- `latest` is only read inside refresh(), never while rendering. */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AccountCommand, Permission, Session } from "@ics/schemas";
-import { readingNow, syncingNow, type Command } from "@ics/prototype";
+import { drawingNow, readingNow, syncingNow, workflowOf, type Command } from "@ics/prototype";
 import type { StudioApi, WorkspaceData } from "./api.ts";
 
 export interface Route { ws: string | null; screen: string; id?: string }
@@ -43,7 +43,9 @@ export function useStudio() {
 /** For screens inside a workspace, where the data is always loaded. */
 export function useWorkspace() {
   const s = useStudio();
-  return { ...s, data: s.data!, state: s.data!.state, ws: s.data!.summary, brand: s.data!.state.brand.brand!, link: (screen?: string, id?: string) => href(s.data!.summary.slug, screen, id) };
+  const id = s.data!.summary.id;
+  const { pictureUrl } = s.api;
+  return { ...s, pictureUrl: pictureUrl && ((picture: string) => pictureUrl(id, picture)), data: s.data!, state: s.data!.state, ws: s.data!.summary, brand: s.data!.state.brand.brand!, link: (screen?: string, id?: string) => href(s.data!.summary.slug, screen, id) };
 }
 
 /** Shows one brand's content inside a screen that covers several, with that brand's own permissions. */
@@ -93,12 +95,15 @@ export function StudioProvider({ api, version, children }: { api: StudioApi; ver
   useEffect(() => { void refresh(); }, [refresh, version]);
 
   // The server does generation in the background, so keep looking while a run is going.
-  const running = loaded?.list.some((d) => Object.values(d.state.run).some((r) => r.status === "running") || Boolean(readingNow(d.state, new Date()) || syncingNow(d.state, null, new Date()))) ?? false;
+  const running = loaded?.list.some((d) => Object.values(d.state.run).some((r) => r.status === "running") || Boolean(readingNow(d.state, new Date()) || syncingNow(d.state, null, new Date())) || drawingNow(d.state, new Date())) ?? false;
+  // Some work starts by itself: a new client's website, and a plan that waits for a key. Look now and then until it does.
+  const expected = loaded?.list.some((d) => workflowOf(d.state).auto !== false
+    && (Object.values(d.state.campaign).some((c) => c.plan.waiting) || (d.summary.writing !== "demo" && !d.state.brand.brand?.crawledAt && !Object.keys(d.state.crawl).length))) ?? false;
   useEffect(() => {
-    if (!running || api.kind !== "server") return;
-    const t = setInterval(() => void refresh(), 900);
+    if (!(running || expected) || api.kind !== "server") return;
+    const t = setInterval(() => void refresh(), running ? 900 : 5000);
     return () => clearInterval(t);
-  }, [running, api, refresh]);
+  }, [running, expected, api, refresh]);
 
   const store = useMemo<Store | null>(() => {
     if (!session) return null;

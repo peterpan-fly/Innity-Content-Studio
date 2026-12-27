@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Channel } from "@ics/schemas";
-import { CHANNEL_NAME, channelsFor, isBlocked, listLimits, mergeBlocks, stepOf, studioFor, type Block, type Records, type StudioName } from "@ics/prototype";
+import { CHANNEL_NAME, PICTURE_CREDITS, channelsFor, drawing, imageOf, isBlocked, listLimits, mergeBlocks, pictureFor, stepOf, takesPicture, studioFor, type Block, type Records, type StudioName } from "@ics/prototype";
 import { specs, textLength, type Spec } from "@ics/platform-specs";
 import type { WorkspaceData } from "../api.ts";
 import { EditText, useUndo, type Path, type TextSlot, type Typing } from "../edit.tsx";
@@ -178,6 +178,7 @@ function VariantEditor({ studio, id }: { studio: StudioName; id: string }) {
           {v.content.type === "ad" && Object.entries(v.content.fields).filter((f): f is [string, string[]] => Array.isArray(f[1])).map(([k, values]) => <AssetList key={k} v={v} name={k} values={values} edit={edit} onList={list} />)}
         </div>
         <Inspector v={v}>
+          {edit && takesPicture(state, v) && <MakePicture v={v} />}
           {edit && studio === "pages" && <SectionList v={v} />}
           {edit && hasPicture(v) && <Design v={v} />}
           {v.content.type === "post" && <SaveField label="Hashtags" value={v.content.hashtags.join(" ")} disabled={!edit} hint="Separate them with spaces." onSave={(t) => void send({ type: "variant.edit", variantId: v.id, path: ["hashtags"], value: t.split(/\s+/).filter(Boolean).map((x) => (x.startsWith("#") ? x : `#${x}`)) }, "Saved. This version needs approval.")} />}
@@ -200,19 +201,39 @@ function Remove({ v, back }: { v: V; back: string }) {
   return sure ? <Button kind="danger" onClick={async () => { if ((await send({ type: "variant.archive", variantId: v.id, archived: true }, "Removed from the pack.")) !== undefined) go(back); }}>Yes, remove it</Button> : <Button kind="quiet" onClick={() => setSure(true)}>Remove</Button>;
 }
 
+/** Asks for a picture, or for another one. The old one stays in the version history. */
+function MakePicture({ v }: { v: V }) {
+  const { state, send, ws, pictureUrl } = useWorkspace();
+  const image = imageOf(state, v);
+  const last = pictureFor(state, v.id);
+  const busy = Boolean(last && drawing(last, new Date()));
+  const saved = "Saved. This version needs approval.";
+  return (
+    <fieldset className="design"><legend>Picture</legend>
+      {ws.pictures === "off" ? <p className="note">No picture service is set up, so this shows a drawing in the brand's colours. An Innity platform admin can add one under Manage, Settings.</p>
+        : <p>{busy ? <span role="status">Making the picture. You can leave this page.</span> : image ? (ws.pictures === "demo" ? "A sample drawing stands in for the picture AI would make." : "Made by AI. Check that it suits the brand and shows nothing untrue about the product.") : "This shows a drawing in the brand's colours until a picture is made."}</p>}
+      {!busy && last?.status === "failed" && <p className="issues"><span className="block">{last.error}</span></p>}
+      {ws.pictures !== "off" && <div className="actions"><Button busy={busy} onClick={() => void send({ type: "picture.make", variantIds: [v.id] }, `Making it now. It uses ${PICTURE_CREDITS} credits.`)}>{image ? "Make another picture" : "Make a picture"}</Button>
+        {image && !busy && <Button kind="quiet" onClick={() => void send({ type: "picture.remove", variantId: v.id }, saved)}>Remove it</Button>}
+        {image && pictureUrl && ws.pictures === "real" && <a className="btn" href={pictureUrl(image.id)} download={`${v.channel}-${image.id}`}>Download</a>}</div>}
+      {image && <SaveField label="Description for people who can't see it" value={image.alt} onSave={(alt) => void send({ type: "picture.describe", variantId: v.id, alt }, saved)} />}
+    </fieldset>
+  );
+}
+
 // ---- Ads and posts
 
 function Design({ v }: { v: V }) {
   const { state, brand, send } = useWorkspace();
-  const d = { background: "main", layout: "top", picture: true, ...("design" in v.content ? v.content.design : {}) } as const;
+  const d = { background: "main", layout: "top", picture: true, image: undefined, ...("design" in v.content ? v.content.design : {}) } as const;
   const set = (design: Extract<Parameters<typeof send>[0], { type: "variant.design" }>["design"]) => void send({ type: "variant.design", variantId: v.id, design }, "Saved. This version needs approval.");
   const carousel = v.content.type === "post" && v.content.format === "carousel";
   return (
-    <fieldset className="design"><legend>Picture</legend>
+    <fieldset className="design"><legend>Words and colours</legend>
       {!carousel && <SaveField label="Words on the picture" value={pictureText(state, v)} onSave={(text) => set({ text })} />}
       <div className="swatches" role="group" aria-label={carousel ? "Colour of the first slide" : "Background colour"}>{(["main", "deep", "tint", "accent"] as const).map((k) => <button key={k} type="button" aria-pressed={d.background === k} aria-label={`${{ main: "Main", deep: "Deep", tint: "Tint", accent: "Accent" }[k]} brand colour`} style={paint(brand.theme, k)} onClick={() => set({ background: k })}>Aa</button>)}</div>
       <div className="toggles"><Toggles label="Where the words sit" value={d.layout} options={[["top", "Top"], ["middle", "Middle"], ["bottom", "Bottom"]]} onChange={(layout) => set({ layout })} /></div>
-      <Check label="Show the product" checked={d.picture} onChange={() => set({ picture: !d.picture })} />
+      <Check label={d.image ? "Show the picture" : "Show the product"} checked={d.picture} onChange={() => set({ picture: !d.picture })} />
     </fieldset>
   );
 }
@@ -282,14 +303,14 @@ function Canvas({ device, children, setSelected, on }: { device: string; childre
 }
 
 function PageCanvas({ v, device, compare, onType }: { v: V; device: string; compare: boolean; onType: (t: Typing | null) => void }) {
-  const { state, brand, send, can, link } = useWorkspace();
+  const { state, brand, send, can, link, pictureUrl } = useWorkspace();
   const { selected, setSelected, on } = useSection();
   if (v.content.type !== "page") return null;
   const page = v.content;
   const base = state.base_page[page.basePageId]!;
   const blocks = mergeBlocks(base, page.blocks);
   const saved = "Saved. This version needs approval.";
-  const look = { brandName: brand.name, theme: brand.theme, headingFont: brand.headingFont };
+  const look = { brandName: brand.name, theme: brand.theme, headingFont: brand.headingFont, pictureUrl };
   if (compare) return <div className={cx("device both", device)}>{[mergeBlocks(base, {}), blocks].map((b, i) => <div key={i} className="frame" tabIndex={0} role="group" aria-label={i ? "This page" : "The original page"}><LandingPage {...look} blocks={b} answer={i === 1 && page.purpose === "answer"} updated={day(v.updatedAt)} changed={i ? new Set(Object.keys(page.blocks)) : undefined} /></div>)}</div>;
   const list = (block: Block, op: "add" | "remove" | "move", index: number, to?: number) => void send({ type: "variant.list", variantId: v.id, path: ["blocks", block.id, "items"], op, index, to }, saved);
   const edit: LandingProps["edit"] = can("edit") ? {

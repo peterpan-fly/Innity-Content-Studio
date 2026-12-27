@@ -15,6 +15,7 @@ const app = createAppDb(urls.app);
 const workerDb = createWorkerDb(urls.worker);
 const [farah, aina, , kumar, daniel] = PEOPLE.map((p) => p.id) as [string, string, string, string, string];
 const SECRET = "a-test-secret-of-32-characters-or-more";
+const PIXEL = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]).toString("base64");
 const KEY = "sk-test-0123456789-WXYZ";
 
 /** An AI service of the kind anybody can run: it speaks the chat protocol and checks the key. */
@@ -26,6 +27,7 @@ const service = createServer((req, res) => {
     const reply = (status: number, out: unknown) => res.writeHead(status, { "content-type": "application/json", "x-should-retry": "false" }).end(JSON.stringify(out));
     if (req.headers.authorization !== `Bearer ${KEY}`) return reply(401, { error: { message: "wrong key" } });
     if (req.url === "/v1/models") return reply(200, { data: [{ id: "kopi-large" }] });
+    if (req.url === "/v1/images/generations") return reply(200, { data: [{ b64_json: PIXEL }] });
     const profile = { evidence: [], tagline: "", tone: "Warm", legalText: null, sellsRegulatedHealthProducts: true, valueProps: [], competitors: [], products: [] };
     reply(200, { model: "kopi-large", choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: JSON.stringify(body.includes("connection check") ? { ready: true, word: "kopi" } : profile) } }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
   });
@@ -120,6 +122,31 @@ describe("the AI service", () => {
     await core.changeSettings(daniel, { type: "ai.remove" });
     expect((await core.workspace(kumar, ws.workspaceId)).summary.writing).toBe("off");
     await owner.pool.query("delete from workspace where id = $1", [ws.workspaceId]);
+  });
+  test("pictures have their own service, which can use the same key and be turned off", async () => {
+    await core.changeSettings(daniel, service1());
+    // Nobody knows which models an unnamed service draws with, so pictures aren't turned on by themselves.
+    expect((await core.settings(daniel)).images).toBeNull();
+    const { key: _, ...noKey } = { ...service1(), type: "image.save", model: "kopi-draws" };
+    await expect(core.changeSettings(daniel, { ...noKey, provider: "anthropic" })).rejects.toMatchObject({ message: expect.stringMatching(/can't make pictures/) });
+    await expect(core.changeSettings(daniel, { ...noKey, acceptAbroad: false })).rejects.toMatchObject({ message: expect.stringMatching(/outside Malaysia/) });
+    await core.changeSettings(daniel, noKey);
+    expect(asked.at(-1)).toMatchObject({ path: "/v1/images/generations", key: `Bearer ${KEY}` });
+    const view = await core.settings(daniel);
+    expect(view.images).toMatchObject({ provider: "other", model: "kopi-draws", keyEnd: "WXYZ", broken: false });
+    expect(JSON.stringify([view, (await owner.pool.query("select * from platform_setting")).rows])).not.toContain(KEY);
+    // The web app can tell that pictures are on, but only a platform admin's request gets the encrypted key.
+    const ask = (who: string) => app.asUser(who, async (tx) => (await tx.execute<{ on: string; key: string | null }>(sql`select app.image_setting() as on, app.image_key() as key`)).rows[0]!);
+    expect(await ask(kumar)).toEqual({ on: "on", key: null });
+    expect((await ask(daniel)).key).toBeTruthy();
+    await core.changeSettings(daniel, { type: "image.remove" });
+    expect(await core.settings(daniel)).toMatchObject({ images: null, imagesOff: true });
+    expect(await ask(kumar)).toEqual({ on: "off", key: null });
+    // Off stays off when the AI key is saved again.
+    await core.changeSettings(daniel, service1());
+    expect(await core.settings(daniel)).toMatchObject({ images: null, imagesOff: true });
+    await core.changeSettings(daniel, { type: "ai.remove" });
+    await owner.pool.query("delete from platform_setting where key = 'image'");
   });
   test("without a server secret, no key is taken", async () => {
     await expect(createCore({ db: app, inviteSecret: "x", baseUrl: "" }).changeSettings(daniel, service1())).rejects.toMatchObject({ message: expect.stringMatching(/CHANNEL_SECRET_KEY/) });

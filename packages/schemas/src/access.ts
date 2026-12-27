@@ -103,6 +103,8 @@ export interface WorkspaceSummary {
   closingAt: string | null;
   /** Who writes: the fixed demo writers, a real AI model, or nobody because the server has none set up. */
   writing: "demo" | "real" | "off";
+  /** The same for pictures, which can come from another service. */
+  pictures: "demo" | "real" | "off";
   /** null for a platform admin, who sees that a client exists but none of its content. */
   access: Access | null;
 }

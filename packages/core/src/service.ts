@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { StoreKeys, openStore, seal, sealedFor, storeProblem, type ConnectorOptions } from "@ics/commerce";
-import { ModelError, editContentByChat, toDraft, type Model } from "@ics/ai";
+import { ModelError, editContentByChat, toDraft, type ImageModel, type Model } from "@ics/ai";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { enterWorkspace, schema, type AppDb, type Tx } from "@ics/db";
-import { enqueue } from "@ics/jobs";
 import { Command, SALES_CHANNELS, SalesChannel, blankState, feedText, policyOf, run, shopOf, type Context, type Feed, type PublishedPage, type State } from "@ics/prototype";
 import {
   AccountCommand, AppError, RESERVED_SLUGS, contentHash, permissionsFor,
@@ -11,7 +10,7 @@ import {
 } from "@ics/schemas";
 import { NO_AI, createAiSource } from "./ai-source.ts";
 import { inviteToken, readInviteToken } from "./invites.ts";
-import { CRAWL, GENERATE, SYNC } from "./jobs.ts";
+import { startWork } from "./jobs.ts";
 import { applyChat, brandData, chatLabel, draftFaults, pageDraftOf } from "./live.ts";
 import { createSettings } from "./settings.ts";
 import { loadPolicy, loadState, lockWorkspace, recordUsage, saveState, usageThisMonth } from "./state.ts";
@@ -47,7 +46,7 @@ const summarySelect = (tx: Tx) =>
 interface Entered {
   me: Me;
   access: Access;
-  workspace: Omit<WorkspaceSummary, "access" | "writing"> & { demo: boolean };
+  workspace: Omit<WorkspaceSummary, "access" | "writing" | "pictures"> & { demo: boolean };
 }
 /** The only way into a workspace. No access looks exactly like no workspace (ACC-03). */
 async function enter(tx: Tx, userId: string, workspaceId: string): Promise<Entered> {
@@ -76,8 +75,10 @@ export interface CoreOptions {
   baseUrl: string;
   /** The AI service from the server's own settings, used while none is saved on the Settings screen. Demo clients never use it. */
   model?: Model | null;
-  /** What `model` is, for the Settings screen. */
+  images?: ImageModel | null;
+  /** What `model` and `images` are, for the Settings screen. */
   serverAi?: { provider: string; model: string } | null;
+  serverImages?: { provider: string; model: string } | null;
   /** Encrypts the keys of clients' stores, the AI service and partner accounts, or null when none is set. */
   storeSecret?: string | null;
   /** For tests only. */
@@ -86,10 +87,10 @@ export interface CoreOptions {
 }
 const CHAT_CREDITS = 1;
 const NEEDS_AI = new Set(["brand.recrawl", "plan.generate", "variant.chat"]);
-export function createCore({ db, inviteSecret, baseUrl, model = null, serverAi = null, storeSecret = null, stores, allowPrivate }: CoreOptions) {
-  const ai = createAiSource({ model, secret: storeSecret, allowPrivate });
-  const settings = createSettings({ db, ai, secret: storeSecret, serverAi, allowPrivate, readMe });
-  const summaryOf = <T extends { demo: boolean }>({ demo, ...w }: T, model: Model | null) => ({ ...w, writing: demo ? ("demo" as const) : model ? ("real" as const) : ("off" as const) });
+export function createCore({ db, inviteSecret, baseUrl, model = null, images = null, serverAi = null, serverImages = null, storeSecret = null, stores, allowPrivate }: CoreOptions) {
+  const ai = createAiSource({ model, images, secret: storeSecret, allowPrivate });
+  const settings = createSettings({ db, ai, secret: storeSecret, serverAi, serverImages, allowPrivate, readMe });
+  const summaryOf = <T extends { demo: boolean }>({ demo, ...w }: T, writes: boolean, draws: boolean) => { const by = (on: boolean) => (demo ? "demo" as const : on ? "real" as const : "off" as const); return { ...w, writing: by(writes), pictures: by(draws) }; };
   const linkFor = (id: string) => `${baseUrl}/invite/${inviteToken(inviteSecret, id)}`;
 
   /** INV-10. The answer is saved in the same transaction as the write itself. */
@@ -115,6 +116,7 @@ export function createCore({ db, inviteSecret, baseUrl, model = null, serverAi =
       workspaceId: workspace.id, slug: workspace.slug, now: new Date(), creditsLeft: workspace.monthlyCredits - creditsUsed, suspended: workspace.suspended,
       needsVerifiedDomain: workspace.serviceMode === "self_service", live: !workspace.demo, newId: (p) => `${p}${randomUUID().replaceAll("-", "").slice(0, 12)}`,
       actor: { id: me.id, name: me.name, permissions: access.permissions },
+      canWrite: workspace.demo || Boolean(await ai.forPerson(tx)), canDraw: workspace.demo || (await ai.canDraw(tx)),
     };
   }
 
@@ -172,9 +174,9 @@ export function createCore({ db, inviteSecret, baseUrl, model = null, serverAi =
       db.asUser(userId, async (tx) => {
         const me = await readMe(tx, userId);
         const workspaces: WorkspaceSummary[] = [];
-        const model = await ai.forPerson(tx);
+        const [writes, draws] = [Boolean(await ai.forPerson(tx)), await ai.canDraw(tx)];
         for (const w of await summarySelect(tx).orderBy(s.workspace.createdAt, s.workspace.name))
-          workspaces.push({ ...summaryOf(w, model), closingAt: w.closingAt ? iso(w.closingAt) : null, access: await readAccess(tx, w.id) });
+          workspaces.push({ ...summaryOf(w, writes, draws), closingAt: w.closingAt ? iso(w.closingAt) : null, access: await readAccess(tx, w.id) });
         const admin = me.platformRole === "platform_admin";
         const person = { id: s.user.id, name: s.user.name, email: s.user.email };
         return {
@@ -198,7 +200,7 @@ export function createCore({ db, inviteSecret, baseUrl, model = null, serverAi =
         const log = await tx.select().from(s.auditLog).where(eq(s.auditLog.workspaceId, workspaceId)).orderBy(desc(s.auditLog.createdAt)).limit(200);
         const usage = await usageThisMonth(tx, workspaceId);
         return {
-          summary: { ...summaryOf(workspace, await ai.forPerson(tx)), access },
+          summary: { ...summaryOf(workspace, Boolean(await ai.forPerson(tx)), await ai.canDraw(tx)), access },
           state: started(await loadState(tx, workspaceId), workspace),
           account: {
             members: [...owners.map((o) => ({ ...o, role: "owner" as const })), ...members], assignments,
@@ -229,9 +231,7 @@ export function createCore({ db, inviteSecret, baseUrl, model = null, serverAi =
           await saveState(tx, workspaceId, before, state);
           await recordUsage(tx, workspaceId, effects.usage);
           for (const a of effects.audit) await audit(tx, me, workspaceId, a.action, a.detail);
-          for (const runId of effects.runs) await enqueue(tx, { workspaceId, type: GENERATE, input: { runId, slug: workspace.slug, live: !workspace.demo }, key: runId, createdBy: userId });
-          for (const crawlId of effects.crawls) await enqueue(tx, { workspaceId, type: CRAWL, input: { crawlId, slug: workspace.slug, website: workspace.website, name: workspace.name }, key: crawlId, createdBy: userId });
-          for (const syncId of effects.syncs) await enqueue(tx, { workspaceId, type: SYNC, input: { syncId }, key: syncId, createdBy: userId });
+          await startWork(tx, workspace, effects, userId);
           return { result: result ?? null };
         });
       });
@@ -310,6 +310,18 @@ export function createCore({ db, inviteSecret, baseUrl, model = null, serverAi =
         const { rows } = await tx.execute<{ page: PublishedPage | null }>(sql`select app.published_page(${slug}, ${page}) as page`);
         return rows[0]?.page ?? null;
       }),
+
+    /** One picture, for somebody who can open the workspace. */
+    picture: (userId: string, workspaceId: string, id: string) =>
+      db.asUser(userId, async (tx) => {
+        await enter(tx, userId, workspaceId);
+        const [row] = await tx.select({ mime: s.picture.mime, bytes: s.picture.bytes }).from(s.picture).where(and(eq(s.picture.workspaceId, workspaceId), eq(s.picture.id, id)));
+        if (!row) throw notFound();
+        return row;
+      }),
+    /** One picture on a live page, for anybody. Anything else looks like it doesn't exist. */
+    publicPicture: (slug: string, page: string, id: string) =>
+      db.asVisitor(async (tx) => (await tx.execute<{ mime: string; bytes: Buffer }>(sql`select * from app.published_picture(${slug}, ${page}, ${id})`)).rows[0] ?? null),
 
     async invitation(token: string) {
       const id = readInviteToken(inviteSecret, token);

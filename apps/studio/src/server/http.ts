@@ -34,6 +34,9 @@ export async function signedIn(req: Request, fn: (userId: string) => Promise<unk
     return failure(e);
   }
 }
+/** Only types the database allows, and never anything a browser could run. */
+export const pictureResponse = ({ mime, bytes }: { mime: string; bytes: Buffer }, cache: string) =>
+  new Response(new Uint8Array(bytes), { headers: { "content-type": mime, "cache-control": cache, "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'" } });
 /** INV-10: every write carries a key, so a retry never does the work twice. */
 export function idempotencyKey(req: Request): string {
   const key = req.headers.get("idempotency-key");

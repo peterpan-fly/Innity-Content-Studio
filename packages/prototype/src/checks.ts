@@ -12,7 +12,7 @@ export function mergeBlocks(base: BasePage, overrides: Record<string, Record<str
 }
 
 /** Words on a picture are advertising too, so the same checks read them. */
-const onPicture = (d?: { text?: string }) => (d?.text ? [{ field: "pictureText", value: d.text }] : []);
+const onPicture = (d?: { text?: string; image?: { alt: string } }) => [d?.text, d?.image?.alt].flatMap((value) => (value ? [{ field: "pictureText", value }] : []));
 /** A page with the words it takes from the original filled in, so the checks read what a visitor reads. */
 export function asSeen(state: State, content: VariantContent): VariantContent {
   const base = content.type === "page" ? state.base_page[content.basePageId] : undefined;
@@ -40,7 +40,7 @@ export function textFields(content: VariantContent): { field: string; value: str
     case "page":
       return Object.entries(content.blocks).flatMap(([id, data]) => {
         const d = data as BlockData;
-        const texts = [d.headline, d.subhead, d.title, d.text, d.cta, ...(d.items ?? []).flatMap((i) => [i.title, i.text])];
+        const texts = [d.headline, d.subhead, d.title, d.text, d.cta, d.image?.alt, ...(d.items ?? []).flatMap((i) => [i.title, i.text])];
         return [{ field: id, value: texts.filter((t): t is string => Boolean(t)) }];
       });
   }

@@ -12,5 +12,6 @@ export const serverEnv = {
   CHANNEL_SECRET_KEY: "only-for-the-browser-tests-5678901234",
   // Real clients read the made-up site in fixtures/site and get recorded AI answers.
   AI_PROVIDER: "recorded",
+  IMAGE_PROVIDER: "recorded",
   CRAWL_TEST_HOST: "127.0.0.1:4310",
 };

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Channel } from "@ics/schemas";
-import { CHANNEL_NAME, channelsFor, planCost, type Records } from "@ics/prototype";
+import { CHANNEL_NAME, channelsFor, drawing, pictureFor, planCost, withoutPicture, workflowOf, type Records } from "@ics/prototype";
 import { go, useWorkspace } from "../store.tsx";
 import { Area, Button, Check, Dialog, Empty, Head, Input, LOCALE, Part, Select, Table, Tag } from "../ui.tsx";
 
@@ -45,7 +45,13 @@ export function CampaignScreen({ id }: { id: string }) {
   const runs = Object.values(state.run).filter((r) => r.campaignId === id).sort((a, b) => a.startedAt.localeCompare(b.startedAt));
   const run = runs.find((r) => r.status === "running") ?? runs.at(-1);
   const chosen = channels ?? c.channels;
-  const cost = planCost(state, { ...c, channels: chosen });
+  const cost = planCost(state, { ...c, channels: chosen }, ws.pictures !== "off");
+  const auto = workflowOf(state).auto !== false;
+  const now = new Date();
+  const bare = withoutPicture(state, now).filter((v) => v.campaignId === id);
+  const pictures = Object.values(state.variant).filter((v) => v.campaignId === id).map((v) => pictureFor(state, v.id)).filter((p) => p !== undefined);
+  const coming = pictures.filter((p) => drawing(p, now)).length;
+  const lost = pictures.filter((p) => p.status === "failed" && bare.some((v) => v.id === p.variantId));
   const left = ws.monthlyCredits - data.account.creditsUsed;
   const made = (u: string) => Object.values(state.variant).filter((v) => v.signalUnitId === u && v.status !== "archived");
   const todo = c.plan.units.filter((u) => channelsFor(state.unit[u], c.channels).some((ch) => !made(u).some((v) => v.channel === ch)));
@@ -66,11 +72,15 @@ export function CampaignScreen({ id }: { id: string }) {
       {selected.length > 0 && !c.questions.length && <Part title="Plan" sub={`${cost.units || selected.length} signals become ${cost.outputs || selected.length * chosen.length} outputs.`} side={<Tag tone={c.plan.accepted ? "good" : "wait"}>{c.plan.accepted ? "Accepted" : "Not accepted"}</Tag>}>
         <fieldset className="chips" disabled={!edit}><legend>Outputs</legend>{(Object.keys(CHANNEL_NAME) as Channel[]).map((ch) => <label key={ch}><input type="checkbox" checked={chosen.includes(ch)} onChange={() => setChannels(chosen.includes(ch) ? chosen.filter((x) => x !== ch) : [...chosen, ch])} /><span>{CHANNEL_NAME[ch]}</span></label>)}</fieldset>
         {c.plan.merges.map((m) => <p className="note" key={m.merged}>{m.reason}</p>)}
-        <div className="budget"><div><b>{cost.credits.toLocaleString()}</b> credits for the whole plan</div><div><b>{Math.max(0, left).toLocaleString()}</b> left this month</div></div>
-        {edit && <div className="actions"><Button disabled={!chosen.length} onClick={async () => { await send({ type: "plan.build", campaignId: id, channels: chosen }, "Plan rebuilt."); setChannels(null); }}>{c.plan.units.length ? "Rebuild the plan" : "Build the plan"}</Button>{!c.plan.accepted && c.plan.units.length > 0 && !channels && <Button kind="main" onClick={() => void send({ type: "plan.accept", campaignId: id }, "Plan accepted.")}>Accept the plan</Button>}</div>}
+        <div className="budget"><div><b>{cost.credits.toLocaleString()}</b> credits for the whole plan{ws.pictures !== "off" && workflowOf(state).pictures !== false && ", pictures included"}</div><div><b>{Math.max(0, left).toLocaleString()}</b> left this month</div></div>
+        {edit && <div className="actions"><Button disabled={!chosen.length} onClick={async () => { await send({ type: "plan.build", campaignId: id, channels: chosen }, "Plan rebuilt."); setChannels(null); }}>{c.plan.units.length ? "Rebuild the plan" : "Build the plan"}</Button>{!c.plan.accepted && c.plan.units.length > 0 && !channels && <Button kind="main" onClick={() => void send({ type: "plan.accept", campaignId: id }, auto ? "Plan accepted. Writing starts by itself." : "Plan accepted.")}>{auto ? "Accept and start" : "Accept the plan"}</Button>}</div>}
       </Part>}
       {c.plan.accepted && <Part title="Generate" sub={todo.length ? `${todo.length} of ${c.plan.units.length} signals still need content. ${c.plan.units.length > 5 && !c.plan.sampled ? "Five samples come first, so you can check the direction." : ""}` : "Everything in this plan has been made."}>
+        {c.plan.waiting && <p className="note" role="status">Writing starts by itself once it can. Now it is waiting: {c.plan.waiting}</p>}
         {run && <RunView run={run} />}
+        {coming > 0 && <p role="status">Making {coming} {coming === 1 ? "picture" : "pictures"}. You can leave this page.</p>}
+        {!coming && lost.length > 0 && <p role="status">{lost.length} {lost.length === 1 ? "picture" : "pictures"} didn't work. {[...new Set(lost.map((p) => p.error))].join(" ")}</p>}
+        {edit && !coming && run?.status !== "running" && bare.length > 0 && ws.pictures !== "off" && <div className="actions"><Button onClick={() => void send({ type: "picture.make", variantIds: bare.slice(0, 200).map((v) => v.id) }, "Making them now.")}>Make {bare.length === 1 ? "a picture for the output" : `pictures for the ${bare.length} outputs`} without one</Button></div>}
         {edit && todo.length > 0 && run?.status !== "running" && <div className="actions">{!c.plan.sampled && c.plan.units.length > 5 ? <Button kind="main" onClick={() => void send({ type: "plan.generate", campaignId: id, scope: "samples" })}>Generate five samples</Button> : <Button kind="main" onClick={() => void send({ type: "plan.generate", campaignId: id, scope: "rest" })}>{c.plan.sampled ? "Generate the rest" : "Generate everything"}</Button>}</div>}
       </Part>}
       {importing && <ImportDialog campaignId={id} start={c.input} onClose={() => setImporting(false)} />}

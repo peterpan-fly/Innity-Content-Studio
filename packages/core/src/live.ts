@@ -1,7 +1,7 @@
 import { plain, type Crawl } from "@ics/crawler";
-import type { Assignment, BrandData, Brief, Draft, MadeBy, PageDraft, Profile } from "@ics/ai";
+import type { Assignment, BrandData, Brief, Draft, MadeBy, PageDraft, PictureAsk, Profile } from "@ics/ai";
 import {
-  CHANNEL_NAME, baseChanged, blankState, brandChanged, buildVariant, editContent, findClaims, mergeBlocks, productOf, slugFor, slugify, slotsFor, wordCount,
+  CHANNEL_NAME, baseChanged, blankState, brandChanged, buildVariant, editContent, findClaims, mergeBlocks, pictureShape, productOf, slugFor, slugify, slotsFor, wordCount,
   type Block, type BlockData, type Campaign, type Context, type Product, type Records, type State,
 } from "@ics/prototype";
 import { contentHash, themeFrom, type Channel, type VariantContent } from "@ics/schemas";
@@ -253,3 +253,25 @@ export function applyChat(state: State, ctx: Context, v: Variant, draft: Draft, 
   v.madeBy = made;
 }
 export const chatLabel = (state: State, v: Variant) => `${CHANNEL_NAME[v.channel]} for ${state.unit[v.signalUnitId]?.name ?? "a removed signal"}, by chat`;
+
+/** What a picture is asked to show. Null when its output is gone. */
+export function pictureAsk(state: State, variantId: string): PictureAsk | null {
+  const v = state.variant[variantId];
+  const unit = v && state.unit[v.signalUnitId];
+  const shape = v && pictureShape(v.channel);
+  if (!v || !unit || !shape || v.status === "archived") return null;
+  const brand = state.brand.brand!;
+  const product = productOf(state, unit);
+  const c = v.content;
+  const words = c.type === "page" ? [pageDraftOf(state, c).headline, pageDraftOf(state, c).subhead]
+    : c.type === "ad" ? Object.values(c.fields).flat() : c.type === "post" ? [c.title ?? "", c.caption] : [];
+  const layout = "design" in c ? (c.design?.layout ?? "top") : null;
+  return {
+    shape,
+    about: {
+      brand: brand.name, product: product.name, description: product.description, colours: [brand.theme.main, brand.theme.accent],
+      idea: [v.hypothesis, unit.brief?.hook, ...words].filter(Boolean).join("\n").slice(0, 1200),
+      space: layout ? `Words cover the ${layout} third.` : "Words sit beside the picture, so nothing needs to stay empty.",
+    },
+  };
+}

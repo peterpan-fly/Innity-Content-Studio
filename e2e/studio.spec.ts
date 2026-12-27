@@ -56,9 +56,12 @@ test("signals become a plan, the worker makes the content, and an edited page go
   await page.getByRole("button", { name: "Add these" }).click();
   await page.getByRole("button", { name: "See the signals" }).click();
   await page.getByRole("button", { name: "Build the plan" }).click();
-  await page.getByRole("button", { name: "Accept the plan" }).click();
-  await page.getByRole("button", { name: "Generate everything" }).click();
+  // Nobody presses Generate: an accepted plan starts by itself, and its pictures follow.
+  await page.getByRole("button", { name: "Accept and start" }).click();
   await expect(page.getByText("Everything in this plan has been made.")).toBeVisible({ timeout: 25_000 });
+  const added = async () => { const { state } = await (await page.request.get(`/v1/workspaces/${workspaceIdOf("iroro")}`)).json(); return Object.values(state.picture as Record<string, { status: string }>).filter((p) => p.status === "done").length; };
+  await expect.poll(added, { timeout: 25_000 }).toBeGreaterThan(0);
+  await expect(page.getByText(/^Making \d+ picture/)).toHaveCount(0);
 
   await page.getByRole("link", { name: /outputs$/ }).first().click();
   const headline = page.getByLabel("Headline").first();
@@ -74,6 +77,7 @@ test("signals become a plan, the worker makes the content, and an edited page go
   const visit = await visitor.newPage();
   await visit.goto("/p/iroro/weekend-hikers");
   await expect(visit.getByRole("heading", { level: 1 })).toHaveText("Fresh hair after every trail");
+  await expect(visit.locator(".lp-hero .photo")).toBeVisible();
   await expect(visit.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
   expect((await visit.goto("/p/iroro/not-a-page"))?.status()).toBe(404);
   await visitor.close();
@@ -162,7 +166,7 @@ async function signInAs2(page: Page) {
   await expect(page.getByRole("heading", { name: /waiting for review/ })).toBeVisible();
 }
 
-test("BRAND-01: a real client's website becomes a brand profile, and a real client is never simulated", async ({ page }) => {
+test("BRAND-01: a real client's website, content and pictures are made without a click, and a real client is never simulated", async ({ page }) => {
   const site = await startFixtureSite(4310);
   try {
     await signInAs(page, "Daniel Wong");
@@ -172,8 +176,6 @@ test("BRAND-01: a real client's website becomes a brand profile, and a real clie
     await account({ type: "staff.assign", workspaceId, userId: staff.find((p: { name: string }) => p.name.startsWith("Aina")).id });
     await signInAs(page, "Aina");
     await page.goto("/#kopilintang-brand");
-    await expect(page.getByText("hasn't been read yet")).toBeVisible();
-    await page.getByRole("button", { name: "Read the website" }).click();
     await expect(page.getByText("kept 4 facts with a source")).toBeVisible({ timeout: 25_000 });
     await expect(page.getByLabel("Tagline")).toHaveValue("Slow coffee for quick mornings");
     await expect(page.getByText("We buy from 14 farms in Sabah and Johor.")).toBeVisible();
@@ -183,6 +185,31 @@ test("BRAND-01: a real client's website becomes a brand profile, and a real clie
       await page.setViewportSize({ width: 390, height: 844 });
       await page.screenshot({ path: `${process.env.SHOTS}/brand-phone.png`, fullPage: true });
     }
+    // The same client, with a plan accepted through the API as a person would on the screen.
+    const cmd = async (data: object) => (await (await page.request.post(`/v1/workspaces/${workspaceId}/commands`, { data, headers: { origin: "http://localhost:3100", "idempotency-key": crypto.randomUUID() } })).json()).result;
+    const { campaignId } = await cmd({ type: "campaign.create", name: "Office coffee", goal: "First orders", input: "Ad export", offer: "Order your first box" });
+    await cmd({ type: "signals.import", campaignId, source: "ads", platform: "meta", text: "Ad group,Headline\nDrip coffee at work,A better cup" });
+    await cmd({ type: "plan.build", campaignId, channels: ["landing_page", "meta_ads", "instagram"] });
+    await cmd({ type: "plan.accept", campaignId });
+    const state = async () => (await (await page.request.get(`/v1/workspaces/${workspaceId}`)).json()).state as { picture: Record<string, { id: string; status: string; variantId: string }>; variant: Record<string, { id: string; channel: string; status: string }> };
+    await expect.poll(async () => Object.values((await state()).picture).filter((p) => p.status === "done").length, { timeout: 25_000 }).toBe(5);
+    const s = await state();
+    expect(Object.values(s.variant).every((v) => v.status === "needs_review")).toBe(true);
+    const ofPage = Object.values(s.picture).find((p) => s.variant[p.variantId]!.channel === "landing_page")!;
+    const address = `/v1/workspaces/${workspaceId}/pictures/${ofPage.id}`;
+    const picture = await page.request.get(address);
+    expect([picture.status(), picture.headers()["content-type"]]).toEqual([200, "image/png"]);
+    // A draft's picture isn't public, and to another client it doesn't exist.
+    expect((await page.request.get(`/p/kopilintang/drip-coffee-at-work/pictures/${ofPage.id}`)).status()).toBe(404);
+    for (const [studio, channel] of [["pages", "landing_page"], ["ads", "meta_ads"], ["posts", "instagram"]] as const) {
+      await page.goto(`/#kopilintang-${studio}-${Object.values(s.variant).find((v) => v.channel === channel)!.id}`);
+      await page.reload(); // The campaign was made outside this page.
+      await expect(page.locator("main .photo").first()).toHaveJSProperty("naturalWidth", 8);
+      await expect(page.getByRole("button", { name: "Make another picture" })).toBeVisible();
+      expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => [v.id, v.nodes[0]!.html])).toEqual([]);
+    }
+    await signInAs(page, "Kumar Raj");
+    expect((await page.request.get(address)).status()).toBe(404);
   } finally {
     await site.close();
   }
@@ -256,6 +283,12 @@ test("Settings: a platform admin sets the AI service, KKLIU rules and partner ac
   await page.getByLabel("Innity accepts").check();
   await page.getByRole("button", { name: "Test and save" }).click();
   await expect(page.getByText("isn't a public website address")).toBeVisible();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "Choose a picture service" }).click();
+  // Claude writes but doesn't draw, so it isn't offered here.
+  await expect(page.getByLabel("Provider").getByRole("option", { name: /Claude/ })).toHaveCount(0);
+  await expect(page.getByLabel("Model")).toHaveValue("gpt-image-2.6-flare");
+  await clean();
   await page.getByRole("button", { name: "Close", exact: true }).click();
 
   await page.getByRole("button", { name: "Add TikTok Shop" }).click();

@@ -1,9 +1,10 @@
+import type { ImageRef } from "@ics/schemas";
 import type { Theme } from "@ics/prototype";
 
 /** Stand-in product pictures, drawn in each brand's colours. Real pack shots replace them. */
-export function ProductArt({ theme: t, label }: { theme: Theme; label: string }) {
+export function ProductArt({ theme: t, label, inside }: { theme: Theme; label: string; inside?: boolean }) {
   return (
-    <svg viewBox="0 0 400 400" role="img" aria-label={`Illustration of a ${label} product`} className="art">
+    <svg viewBox="0 0 400 400" {...(inside ? { "aria-hidden": true } : { role: "img", "aria-label": `Illustration of a ${label} product`, className: "art" })}>
       {t.art === "plain" && (
         <>
           <ellipse cx="200" cy="356" rx="130" ry="13" fill={t.deep} opacity=".22" />
@@ -102,6 +103,39 @@ export function ProductArt({ theme: t, label }: { theme: Theme; label: string })
           <path d="M126 160v150" stroke="#fff" strokeWidth="6" strokeLinecap="round" opacity=".4" />
         </>
       )}
+    </svg>
+  );
+}
+
+/** Demo pictures are drawn here from the brand's colours. Real ones are photographs from the picture service. */
+const isDemoPicture = (id: string) => id.startsWith("gdemo");
+export type PictureUrl = (id: string) => string;
+
+/** The picture made for one output. Uses no hooks, so public pages can show it too. */
+export function MadePicture({ image, url, theme, label }: { image: ImageRef; url?: PictureUrl; theme: Theme; label: string }) {
+  if (!isDemoPicture(image.id)) return url ? <img className="photo" src={url(image.id)} alt={image.alt} decoding="async" /> : null;
+  return <DemoScene image={image} theme={theme} label={label} />;
+}
+function DemoScene({ image, theme: t, label }: { image: ImageRef; theme: Theme; label: string }) {
+  const n = [...image.id].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) % 9973, 7);
+  const scene = n % 3;
+  const sun = 120 + (n % 5) * 90;
+  const id = `scene-${image.id}`;
+  return (
+    <svg className="photo" viewBox="0 0 600 600" preserveAspectRatio="xMidYMid slice" role="img" aria-label={image.alt}>
+      <defs>
+        <linearGradient id={`${id}-wall`} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor={t.tint} /><stop offset="1" stopColor={scene === 1 ? t.main : t.accent} stopOpacity={scene === 1 ? 0.55 : 0.75} /></linearGradient>
+        <radialGradient id={`${id}-sun`}><stop offset="0" stopColor="#fff" stopOpacity=".95" /><stop offset="1" stopColor="#fff" stopOpacity="0" /></radialGradient>
+        <linearGradient id={`${id}-table`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={scene === 2 ? t.deep : "#c79a6b"} /><stop offset="1" stopColor={scene === 2 ? t.main : "#9c6d42"} /></linearGradient>
+      </defs>
+      <rect width="600" height="600" fill={t.tint} /><rect width="600" height="600" fill={`url(#${id}-wall)`} />
+      <circle cx={sun} cy="130" r="230" fill={`url(#${id}-sun)`} />
+      {scene === 0 && <g><rect x="372" y="60" width="176" height="250" rx="8" fill="#fff" opacity=".55" /><path d="M460 60v250M372 185h176" stroke={t.deep} strokeWidth="7" opacity=".25" /></g>}
+      {scene === 1 && <g fill={t.deep} opacity=".3"><path d="M20 470C40 330 10 250 90 170c14 90 0 210-30 300z" /><path d="M60 470c40-110 60-150 150-190-20 90-60 150-110 190z" /></g>}
+      {scene === 2 && <g fill="#fff" opacity=".3"><circle cx="90" cy="250" r="54" /><circle cx="500" cy="190" r="82" /><circle cx="420" cy="80" r="34" /></g>}
+      <rect y="452" width="600" height="148" fill={`url(#${id}-table)`} /><rect y="452" width="600" height="7" fill="#fff" opacity=".28" />
+      <ellipse cx="300" cy="535" rx="180" ry="20" fill={t.deep} opacity=".28" />
+      <svg x="110" y="172" width="380" height="380"><ProductArt theme={t} label={label} inside /></svg>
     </svg>
   );
 }
