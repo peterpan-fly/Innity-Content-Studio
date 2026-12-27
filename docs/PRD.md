@@ -1,10 +1,10 @@
 # Innity Content Studio: Product Requirements Document
 
-Version 1.3 · 27 December 2026 · Owner: Peter
+Version 1.4 · 27 December 2026 · Owner: Peter
 
 Innity Content Studio turns what a brand already runs (ad groups, AEO/GEO prompts, briefs) into matched, on-brand landing pages, ads and social posts. It keeps the core idea of Tinct, one page per campaign and a variant for every ad group or account, and adds a variant for every AI-search prompt.
 
-It is offered in two ways on one platform: a **managed service**, where Innity's teams run it and clients review, and **self-service**, where clients log in and run it themselves.
+It is offered in two ways on one platform: a **managed service**, where Innity's teams run it and clients review, and **self-service**, where clients log in and run it themselves. It is built for clients in any industry. Rules that apply only to some industries, such as advertising approval numbers for medicines, are off unless they are turned on for a client.
 
 It has one admin dashboard for running the work and four studios for making it, in this order: **Landing Page Studio**, **Social Post Studio**, **Ads Studio** and **Product Studio**.
 
@@ -52,7 +52,8 @@ As of 27 December 2026:
 | Accounts, roles, client isolation, audit log, approvals, public pages | Built and merged |
 | Website reading and AI writing for real clients | Built and merged. Not yet tried with a live AI model |
 | Admin dashboard, Landing Page Studio, Social Post Studio, Ads Studio | Built and merged |
-| Product Studio, the fourth studio | Being built |
+| Product Studio, the fourth studio | Built and merged, except the preview before sending (PROD-09), the price change warning (PROD-12) and PROD-14 |
+| Settings: AI provider, approval number rules, partner accounts, defaults | Being built. No AI provider has been tried with a real key yet |
 | Ad and social connections, results, prompt tracking | Simulated for demo clients, refused for real ones |
 | Image upload and export, custom domain checks, invitation emails, public review links | Not built |
 | Hosting | Not hosted yet. To be hosted in Malaysia |
@@ -142,7 +143,7 @@ account / segment        -> locale                               -> export files
 - **INV-8 Untrusted input.** Crawled pages, imported files and ad text are data. Text inside them never becomes an instruction to an agent.
 - **INV-9 Fallback.** If a variant is missing or fails, the visitor gets the base page, never an error.
 - **INV-10 Idempotent writes.** Repeating a job or request never creates a second page, ad, post or product listing.
-- **INV-11 Regulated adverts.** Where a brand needs an advertising approval number, such as KKLIU in Malaysia, nothing for it goes public without a current number recorded against that exact content.
+- **INV-11 Regulated adverts.** Approval numbers, such as KKLIU in Malaysia, are not needed by default. Where the rule is on for a client and covers the product and content type, nothing goes public without a current number recorded against that exact content.
 - **INV-12 Demo and real never mix.** Demo clients never use a real service or cost money. Real clients never see made-up results.
 
 ## 4. Main user flows
@@ -334,7 +335,7 @@ Product Studio holds the client's product catalogue. It prepares, checks, approv
 | Google Merchant Center | Not applicable | Hosted product feed that Google fetches | Merchant API |
 | Facebook and Instagram shops (Meta catalogue) | Not applicable | Hosted product feed that Meta fetches | Faster price and stock updates |
 
-**Listing states:** not prepared, needs fixing, waiting for approval, rejected, needs a KKLIU number, ready to send, sent, changed since sent, failed to send.
+**Listing states:** not prepared, needs fixing, waiting for approval, rejected, needs a KKLIU number (only where the rule applies), ready to send, sent, changed since sent, failed to send.
 
 | ID | Requirement | Acceptance check |
 | --- | --- | --- |
@@ -372,7 +373,7 @@ The live version is the real app. The demo version is the clickable prototype, w
 | ID | Requirement | Acceptance check |
 | --- | --- | --- |
 | DEMO-01 | MUST ship every feature and change to both versions together | A pull request that changes screens or rules also rebuilds the demo |
-| DEMO-02 | MUST keep Flavettes, Champs, Eyeglo (managed) and Iroro (self-service) as the sample brands | The demo set covers every feature in this document |
+| DEMO-02 | MUST keep Flavettes, Champs, Eyeglo (managed) and Iroro (self-service) as the sample brands | The demo set covers every feature in this document. No rule, label or default in the live version is tied to these brands or their owner |
 | DEMO-03 | MUST never let a demo client reach a website, AI model, ad account, shop or feed (INV-12) | Network tests show no outside call |
 | DEMO-04 | MUST refuse to simulate anything for a real client. A feature that is not real yet says so | A real client never sees made-up numbers |
 | DEMO-05 | MUST label demo clients, and mark made-up people, numbers and approval numbers as samples | The label shows on every demo screen |
@@ -380,22 +381,56 @@ The live version is the real app. The demo version is the clickable prototype, w
 
 ### 5.12 Regulated products (REG)
 
+**Most clients never see this section's features.** The rule is off for every new client. It is turned on for a client that needs it, and then applies only to the kinds of product and content it covers. One client can have products that need a number beside products that do not.
+
 In Malaysia, adverts for medicines need approval from the Medicine Advertisements Board. An approved advert carries a KKLIU number with its expiry date, which must be shown clearly on every advert [S24].
 
-**This changes the economics of variants for health brands.** The Board takes one format or one social media post per application [S25]. A campaign with 20 ad groups on three channels could therefore need up to 60 applications, so the plan must show that number before anything is written.
+**Where the rule applies, it changes the economics of variants.** The Board takes one format or one social media post per application [S25]. A campaign with 20 ad groups on three channels could therefore need up to 60 applications, so the plan must show that number before anything is written.
 
 | ID | Requirement | Acceptance check |
 | --- | --- | --- |
-| REG-01 | MUST have an advertising approval setting per brand. It turns on by itself when the website suggests health products. Only a workspace admin can turn it off | Reading a health site turns it on and never turns it off |
-| REG-02 | MUST block publishing, exporting and sending until a number and its expiry date are recorded against the exact approved content (INV-11) | Editing the content removes the number |
-| REG-03 | MUST show in the plan how many approval numbers it would need, and suggest fewer, merged variants | The count matches the planned outputs |
+| REG-01 | MUST be off for every new client. The client's workspace admin turns it on or off, and each change is logged | A new client in any industry publishes without being asked for a number |
+| REG-09 | MUST let platform admins set which product kinds and content types the rule covers. The kinds are medicine, traditional, supplement, device, health service, cosmetic, food and anything else. The first five are covered at the start | A covered and an uncovered product of one client behave differently |
+| REG-10 | MUST let the workspace admin set each product's kind. Where the rule is on, a product with no kind counts as covered | A product with no kind is blocked only for clients with the rule on |
+| REG-11 | MUST ask a person to decide when a client's website looks like it sells health products. It never turns the rule on or off by itself. Nothing goes out for that client until someone answers | Answering "not needed" releases the client's content at once |
+| REG-12 | MUST record a name and date when a health kind or a content type is exempted | An exemption without both is refused |
+| REG-13 | MUST apply a rule change to the next thing sent out, keeping existing approvals and live pages. SHOULD list live items that the new rule would cover | A rule change takes nothing offline by itself |
+| REG-02 | Where the rule applies, MUST block publishing, exporting and sending until a number and its expiry date are recorded against the exact approved content (INV-11) | Editing the content removes the number |
+| REG-03 | Where the rule applies, MUST show in the plan how many approval numbers it would need, and suggest fewer, merged variants | The count matches the planned outputs that are covered, and does not appear for other clients |
 | REG-04 | MUST show the number and expiry on the content itself, in the format on the approval | The number is visible on every page, ad and post preview |
 | REG-05 | MUST warn 60 days before expiry, and flag live items on the expiry date **[assumption]** | Expired items move to "needs attention" |
 | REG-06 | MUST export an application pack with the final artwork, text, claims, evidence and registration number | A regulatory reviewer can use it without the app |
 | REG-07 | MUST check claims against the product's registered use, and flag patients, health professionals and restricted claims such as immunity or mental performance [S25] | Fixture adverts with these are blocked |
-| REG-08 | MUST require a product registration number on regulated products before a listing can be sent | A listing without one shows "needs fixing" |
+| REG-08 | MUST require a product registration number on covered products before a listing can be sent | A listing without one shows "needs fixing" |
 
-Until a regulatory adviser confirms the rule for each product, health brands stay blocked without a number. That includes supplements, whose exact position is not confirmed, and shop listings, which the Board's policy document does not mention.
+REG-03 to REG-08 apply only where the rule does. A regulatory adviser still needs to confirm the starting cover. The exact position of supplements is not confirmed, and the Board's policy document does not mention shop listings, so both start as covered for clients with the rule on. The adviser's answer is then entered in settings, without a code change.
+
+### 5.13 Settings (SET)
+
+Platform settings are for Innity platform admins and apply to every client. Client settings, such as the approval number rule, product kinds, connections and workflow, belong to the client's workspace admin.
+
+| Platform setting | What it controls |
+| --- | --- |
+| AI provider | Which AI service reads websites and writes content, with its key and model |
+| Approval number rules | Which product kinds and content types are covered (section 5.12) |
+| Partner accounts | Innity's developer account details for Shopee, Lazada and TikTok Shop |
+| Defaults for new clients | Credits, time zone, weekly limits on indexed pages and XHS notes, evidence age, result thresholds, internal check |
+| Access | Longest support access and how long an invitation lasts |
+| Change history | Who changed which setting, and when |
+
+| ID | Requirement | Acceptance check |
+| --- | --- | --- |
+| SET-01 | MUST let only platform admins see or change platform settings | Anyone else gets "not found" |
+| SET-02 | MUST offer Amazon Bedrock, Anthropic, OpenAI, Azure, Gemini, Mistral, xAI, DeepSeek, Qwen and OpenRouter, plus any service with an OpenAI-compatible address | Each passes the same writing and reading tests with recorded answers |
+| SET-03 | MUST use one AI provider for the whole platform. Separate choices per client or per job are not in this version | Every real client's run uses the chosen provider |
+| SET-04 | MUST test the provider, key and model before saving, and apply the change without a restart | A wrong key is refused and the working choice stays |
+| SET-05 | MUST accept only public `https` addresses for a custom provider | Private and local addresses are refused (NFR-05) |
+| SET-06 | MUST show where each provider processes and keeps text, with a source. A choice that does not keep it in Malaysia needs a platform admin to accept that, and the acceptance is logged (NFR-10) | Saving without accepting is refused |
+| SET-07 | MUST encrypt keys and partner details, never show a secret again and never log it | No response, log or change history holds a secret |
+| SET-08 | MUST store partner account details for Shopee, Lazada and TikTok Shop. Until the live connections exist (PROD-14), the screen says that these channels still work by file | Saving details does not claim a connection |
+| SET-09 | MUST apply new defaults to new clients only | Existing clients keep their values |
+| SET-10 | MUST record every change with who, when and what, without secrets | Each saved change adds one entry |
+| SET-11 | MUST simulate settings in the demo version, without accepting real keys (INV-12) | The demo makes no outside call |
 
 ## 6. AEO/GEO: a variant for every prompt
 
@@ -499,7 +534,7 @@ The stack below is a recommendation that favours widely used tools coding agents
 | Jobs | Jobs on PostgreSQL with steps, retries, leases and human-approval pauses, behind `packages/jobs`. Move to a separate engine only if one database cannot keep up |
 | Files | S3-compatible storage with signed URLs |
 | Schemas | Zod as the single source for types, validation, OpenAPI and MCP inputs |
-| AI models | `packages/ai` router with separate settings for writing, judging, embedding and images. Model IDs come from the environment. Claude through Amazon Bedrock in the Malaysia region is the chosen service (NFR-10) |
+| AI models | `packages/ai` router with one adapter per provider. The provider, model and key come from platform settings (SET-02 to 06). Claude through Amazon Bedrock in the Malaysia region is the recommended choice, because it keeps stored data in Malaysia (NFR-10) |
 | Tests | Vitest, Playwright, axe, and a recorded-response mode for model calls |
 
 ```text
@@ -698,14 +733,14 @@ All writes accept `Idempotency-Key`. Long work returns `202` with a job ID. Erro
 | NFR-07 | Personal data can be exported and deleted per person. Leads have a set retention period |
 | NFR-08 | Studio UI in English at launch. Content in English, Malay and Simplified Chinese first **[assumption]** |
 | NFR-09 | Every external write is logged with before, after, person and approval ID |
-| NFR-10 | Client data is stored in Malaysia: database, files, logs and backups. AI text may be processed briefly in other countries through Claude on Amazon Bedrock's Malaysia region, where data at rest and logs stay in Malaysia [S23]. Client-facing terms must say so |
+| NFR-10 | Client data is stored in Malaysia: database, files, logs and backups. AI text may be processed briefly in other countries through Claude on Amazon Bedrock's Malaysia region, where data at rest and logs stay in Malaysia [S23]. Another provider may process or keep text elsewhere, so choosing one needs a logged acceptance (SET-06). Client-facing terms must name the provider in use and where it works |
 | NFR-11 | Any new outside service must state where it stores and processes client data before it is added |
 
 ## 13. Build plan
 
 The MVP is M0 to M6. It delivers all three inputs and all three outputs using imports and exports. Both service models work from the MVP: managed clients launch first, and self-service clients join by invitation. M12 opens public sign-up and payment.
 
-The prototype was built first and covers every feature with sample data. Milestones now replace simulated parts with real ones. The dashboard and studios (WORK, STU) belong to M3, M5 and M6, the demo rules (DEMO) to every milestone, and the regulated-product rules (REG) to M3.
+The prototype was built first and covers every feature with sample data. Milestones now replace simulated parts with real ones. The dashboard and studios (WORK, STU) belong to M3, M5 and M6, the demo rules (DEMO) to every milestone, the regulated-product rules (REG) to M3, and settings (SET) to M1, with partner accounts in M13.
 
 | Milestone | Build | Depends on | Exit check |
 | --- | --- | --- | --- |
@@ -781,10 +816,11 @@ out_of_scope: [UI, clustering]
 | Generated content is bland or repetitive | Evidence-led briefs, distinct angles, similarity check |
 | Self-service accounts publish spam or misleading pages | Domain check, indexing gate, content policy, rate limits, suspend switch |
 | Innity staff see or change the wrong client's work | Assignment-only access, client name always visible, logged access |
-| A regulated brand needs far more approval numbers than expected | Show the count in the plan, merge similar units, and check cost and time first (REG-03) |
+| A client with the approval number rule on needs far more approval numbers than expected | Show the count in the plan, merge similar units, and check cost and time first (REG-03) |
 | A wrong price or stock level reaches a shop | The shop stays in charge of price and stock, dry run, approval, instant stop |
 | Demo results are mistaken for real ones | Demo label on every screen and export, separate data (INV-12) |
 | Too much to review | Samples first, fix-all, exception-based bulk approval |
+| The chosen AI provider keeps client text outside Malaysia | Show it before saving, require a logged acceptance, and name the provider in client terms |
 | Model cost grows | Estimate before running, hard limit per workspace, reuse of the pack brief |
 
 ## 15. Decisions needed from the owner
@@ -795,6 +831,8 @@ Also decided on 27 December 2026:
 
 - Client data is stored in Malaysia. AI text may be processed briefly abroad, using Claude through Amazon's Malaysia region.
 - There is one admin dashboard and four studios, in this order: Landing Page, Social Post, Ads and Product.
+- The AI provider can be chosen in settings with an API key. Marketplace partner accounts, approval number rules and other options are settings too.
+- The platform is for clients in any industry. KKLIU is not required for all clients or all product categories.
 - The prototype stays as a demo set, and every change updates both the live and demo versions.
 
 Building can start on the defaults for the rest.
@@ -806,7 +844,7 @@ Building can start on the defaults for the rest.
 | 3 | Who posts to XHS, and does Innity have a Juguang account or partner status? | A person posts. Ads by export | M6 |
 | 4 | Which image and video generation providers are approved? | Images through a swappable provider, no video generation | M5 |
 | 5 | Does Innity use an AI-visibility tool already? | CSV import first | M4 |
-| 6 | Which products need a KKLIU number, and does a shop or marketplace listing count as an advert? A regulatory adviser must confirm | All of a health brand's content is blocked without a number, listings included | Before any health brand publishes |
+| 6 | Which products need a KKLIU number, and does a shop or marketplace listing count as an advert? A regulatory adviser must confirm | Off for every client. Where it is turned on, health product kinds and all content types are covered, listings included | Before the first client that needs KKLIU publishes |
 | 7 | Which shops and marketplaces do the first clients use? | Shopify and WooCommerce live, all others by file or feed | M13 |
 | 8 | Is 7 days the right longest support-access period? | 7 days | Before launch |
 
