@@ -1,12 +1,12 @@
 # Innity Content Studio: Product Requirements Document
 
-Version 1.2 · 27 December 2026 · Owner: Peter
+Version 1.3 · 27 December 2026 · Owner: Peter
 
 Innity Content Studio turns what a brand already runs (ad groups, AEO/GEO prompts, briefs) into matched, on-brand landing pages, ads and social posts. It keeps the core idea of Tinct, one page per campaign and a variant for every ad group or account, and adds a variant for every AI-search prompt.
 
 It is offered in two ways on one platform: a **managed service**, where Innity's teams run it and clients review, and **self-service**, where clients log in and run it themselves.
 
-It has one admin dashboard for running the work and four studios for making it: **Ads Studio**, **Landing Page Studio**, **Social Post Studio** and **Product Studio**.
+It has one admin dashboard for running the work and four studios for making it, in this order: **Landing Page Studio**, **Social Post Studio**, **Ads Studio** and **Product Studio**.
 
 Three findings shape the build:
 
@@ -18,7 +18,7 @@ Three findings shape the build:
 
 - Build milestones in the order in section 13. Do not start one until the exit checks of the milestones it depends on pass. M12 can start any time after M6, and M13 after M3 and M5.
 - Read `docs/DECISIONS.md` too. It records where the code departs from this document. If the two disagree, ask rather than choose.
-- Every change goes into both the live version and the demo version (section 5.12).
+- Every change goes into both the live version and the demo version (section 5.11).
 - Requirement IDs (`PAGE-03`) are stable. Put them in test names and commit messages.
 - MUST is required for the milestone. SHOULD may be deferred with a note in `docs/DECISIONS.md`.
 - The invariants in section 3 override every other section. If a requirement seems to conflict with one, stop and ask.
@@ -50,9 +50,9 @@ As of 27 December 2026:
 | Part | State |
 | --- | --- |
 | Accounts, roles, client isolation, audit log, approvals, public pages | Built and merged |
-| Website reading and AI writing for real clients | Built, in review ([pull request 2](https://github.com/peterpan-fly/Innity-Content-Studio/pull/2)). Not yet tried with a live AI model |
-| Admin dashboard, Ads Studio, Landing Page Studio, Social Post Studio | Built, in review ([pull request 3](https://github.com/peterpan-fly/Innity-Content-Studio/pull/3)) |
-| Product Studio | Being built |
+| Website reading and AI writing for real clients | Built and merged. Not yet tried with a live AI model |
+| Admin dashboard, Landing Page Studio, Social Post Studio, Ads Studio | Built and merged |
+| Product Studio, the fourth studio | Being built |
 | Ad and social connections, results, prompt tracking | Simulated for demo clients, refused for real ones |
 | Image upload and export, custom domain checks, invitation emails, public review links | Not built |
 | Hosting | Not hosted yet. To be hosted in Malaysia |
@@ -295,14 +295,16 @@ A pack moves through these steps: being made → needs a fix → internal check 
 
 ### 5.10 The four studios (STU)
 
-Each studio is an interactive editor for one kind of output. People click the content in its preview and change it there.
+The four studios are one group in the menu, always in the order below. They share the same editor, checks, approval steps and version history. Each edits one kind of output: people click the content in its preview and change it there.
 
 | Studio | What people edit |
 | --- | --- |
-| Ads Studio | Ads for Google, Meta, TikTok, X, ChatGPT and XHS: text on the ad itself, headline and description lists, picture colour and layout, sizes, versions side by side |
 | Landing Page Studio | Page sections in place, on desktop and phone, compared with the original. Also the original page's own layout |
 | Social Post Studio | Captions, slides and hashtags in place, slide order, and storyboards for video |
-| Product Studio | Product details and one listing for each sales channel (section 5.11) |
+| Ads Studio | Ads for Google, Meta, TikTok, X, ChatGPT and XHS: text on the ad itself, headline and description lists, picture colour and layout, sizes, versions side by side |
+| Product Studio | Product details and one listing for each sales channel |
+
+**Shared by all four studios**
 
 | ID | Requirement | Acceptance check |
 | --- | --- | --- |
@@ -313,10 +315,13 @@ Each studio is an interactive editor for one kind of output. People click the co
 | STU-05 | MUST send an item back to review after any edit (INV-1) | An edited item cannot publish on its old approval |
 | STU-06 | MUST send every page that shows a section back to review when that section changes on the original page | The approval covers inherited sections too |
 | STU-07 | MUST support image upload, with rights confirmed, and export of finished images at each platform's size | Not built yet. Pictures are stand-ins until then |
+| STU-08 | MUST show the four studios together in the menu: Landing Page, Social Post, Ads, Product | The order is the same in the live and demo versions |
 
-### 5.11 Product Studio (PROD)
+The first three studios edit the outputs specified in sections 5.4 (pages), 5.6 (posts) and 5.5 (ads). The fourth is specified here.
 
-Product Studio is the client's product catalogue. It prepares, checks, approves and delivers one listing per product for each sales channel, and turns products into campaigns for the other three studios.
+#### Product Studio (PROD)
+
+Product Studio holds the client's product catalogue. It prepares, checks, approves and delivers one listing per product for each sales channel, and turns products into campaigns for the other three studios.
 
 **Channels in the first version**
 
@@ -360,7 +365,7 @@ Product Studio is the client's product catalogue. It prepares, checks, approves 
 
 Orders, payments, delivery and customer messages are out of scope.
 
-### 5.12 Live version and demo version (DEMO)
+### 5.11 Live version and demo version (DEMO)
 
 The live version is the real app. The demo version is the clickable prototype, which stays as a sales and training set. Both run the same screens, rules and checks.
 
@@ -373,7 +378,7 @@ The live version is the real app. The demo version is the clickable prototype, w
 | DEMO-05 | MUST label demo clients, and mark made-up people, numbers and approval numbers as samples | The label shows on every demo screen |
 | DEMO-06 | MUST NOT publish the sample content. Duopharma has not approved it, and its colours and artwork are stand-ins | Demo pages are not indexable |
 
-### 5.13 Regulated products (REG)
+### 5.12 Regulated products (REG)
 
 In Malaysia, adverts for medicines need approval from the Medicine Advertisements Board. An approved advert carries a KKLIU number with its expiry date, which must be shown clearly on every advert [S24].
 
@@ -470,7 +475,7 @@ interface PlatformAdapter {
 | ChatGPT Ads | Import and export | M8 | Campaign → ad group → ad, with `context_hints` on the ad group. Any creative change restarts review [S8] |
 | XHS notes | Export only | None planned | Accounts that post through AI hosting tools are banned [S2]. A person must post and declare AI use |
 | XHS ads (Juguang) | Import and export | After partner approval | Marketing API access goes through XHS sales and needs a Juguang account, integration experience and a signed authorisation when a third party connects [S20]. That source is an older guide, so confirm with XHS |
-| Shops, marketplaces and catalogues | Product import, files and feeds | M13 | See section 5.11 |
+| Shops, marketplaces and catalogues | Product import, files and feeds | M13 | See Product Studio in section 5.10 |
 | LinkedIn, Threads | Export | M9 | Confirm access and limits before building **[verify]** |
 
 ### XHS rules
@@ -711,13 +716,13 @@ The prototype was built first and covers every feature with sample data. Milesto
 | M4 AEO/GEO | AEO-01 to 08 | M3 | 100 fixture prompts all have outcomes, and no near-duplicate is indexed |
 | M5 Ads | AD-01 to 05, platform specs for six ad platforms | M3 | Export files pass validation for every platform |
 | M6 Social and MVP | SOC-01 to 06, XHS-01 to 05, whole-pack review, ACC-05 | M4, M5 | End-to-end test in both service modes: URL + ads + prompts + brief → approved pages and exports |
+| M13 Product Studio (fourth studio) | PROD-01 to 12: catalogue, listings, files, hosted feeds, Shopify and WooCommerce. Then PROD-13 and 14 as partner access is granted | M3, M5 | One product set is imported, improved, approved and delivered for every channel. A push to a test Shopify shop and a test WooCommerce shop matches its preview |
 | M7 Google and Meta | Live import, push modes, insights, AD-06 to 08 | M6, API access | Dry run and apply match on a test account, and ads are paused |
 | M8 TikTok, X, ChatGPT ads | Live import and push, AEO-09 | M7, API access | Shared adapter suite passes for each |
 | M9 Social publishing | Instagram, Facebook, X, TikTok, LinkedIn, Threads, calendar | M6, app reviews | Each platform publishes one approved test post |
 | M10 Measurement | MEAS-01 to 08, AEO-10, BRAND-06, learning loop | M3, M4 | Simulated data returns the known lift within its interval |
 | M11 API and MCP | Public tokens, docs, MCP server, webhooks | M6 | An agent completes the M6 flow, except the approval |
 | M12 Self-service launch | ACC-06 to 12, public sign-up, plans and payment, help content | M6 | A new client signs up, pays in test mode, publishes a page on a verified domain, then cancels |
-| M13 Product Studio | PROD-01 to 12: catalogue, listings, files, hosted feeds, Shopify and WooCommerce. Then PROD-13 and 14 as partner access is granted | M3, M5 | One product set is imported, improved, approved and delivered for every channel. A push to a test Shopify shop and a test WooCommerce shop matches its preview |
 
 Start the platform applications during M0, because their timing is outside the team's control: Meta app review, Google Ads developer token, TikTok for Business, TikTok content audit, X Ads API and XHS partner access. For M13, add Shopee, Lazada and TikTok Shop partner access, Google Merchant API registration and a Shopify app for client shops.
 
@@ -789,7 +794,7 @@ Decided on 27 December 2026: the platform supports both managed service and self
 Also decided on 27 December 2026:
 
 - Client data is stored in Malaysia. AI text may be processed briefly abroad, using Claude through Amazon's Malaysia region.
-- There is one admin dashboard and four studios: Ads, Landing Page, Social Post and Product.
+- There is one admin dashboard and four studios, in this order: Landing Page, Social Post, Ads and Product.
 - The prototype stays as a demo set, and every change updates both the live and demo versions.
 
 Building can start on the defaults for the rest.
