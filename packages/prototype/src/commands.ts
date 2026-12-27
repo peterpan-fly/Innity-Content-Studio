@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Channel, Evidence, PromptOutcomeType } from "@ics/schemas";
+import { PRODUCT_COMMANDS } from "./products.ts";
 
 const text = (max = 500) => z.string().trim().min(1).max(max);
 const Hex = z.string().regex(/^#[0-9a-f]{6}$/i, "Enter a colour such as #3451d1");
@@ -72,5 +73,6 @@ export const Command = z.discriminatedUnion("type", [
   c("token.create", { name: text(60), scopes: z.array(text(40)).min(1) }),
   c("token.revoke", { id: z.string() }),
   c("webhook.add", { url: z.url({ protocol: /^https$/ }), events: z.array(text(40)).min(1) }),
+  ...PRODUCT_COMMANDS,
 ]);
 export type Command = z.infer<typeof Command>;
