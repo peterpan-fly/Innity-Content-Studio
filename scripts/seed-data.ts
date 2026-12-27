@@ -20,7 +20,7 @@ export async function seedDatabase(ownerUrl: string, now = new Date()) {
       }
       for (const [i, b] of BRANDS.entries()) {
         const managed = b.mode === "managed";
-        await tx.insert(s.workspace).values({ id: b.id, organizationId: ORGANISATION.id, slug: b.slug, name: b.name, website: b.website, serviceMode: b.mode, plan: managed ? "contract" : "growth", monthlyCredits: managed ? 2000 : 600, createdAt: new Date(now.getTime() - (30 - i) * 86_400_000) });
+        await tx.insert(s.workspace).values({ id: b.id, organizationId: ORGANISATION.id, slug: b.slug, name: b.name, website: b.website, serviceMode: b.mode, demo: true, plan: managed ? "contract" : "growth", monthlyCredits: managed ? 2000 : 600, createdAt: new Date(now.getTime() - (30 - i) * 86_400_000) });
         for (const p of PEOPLE) {
           const role = p.member?.[b.slug];
           if (role) await tx.insert(s.workspaceMembership).values({ workspaceId: b.id, userId: p.id, role });

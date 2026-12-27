@@ -2,6 +2,7 @@ import { z } from "zod";
 import { Channel, CreativeDesign, Evidence, PromptOutcomeType } from "@ics/schemas";
 
 const text = (max = 500) => z.string().trim().min(1).max(max);
+const Hex = z.string().regex(/^#[0-9a-f]{6}$/i, "Enter a colour such as #3451d1");
 const c = <T extends string, S extends z.ZodRawShape>(type: T, shape: S) => z.object({ type: z.literal(type), ...shape });
 
 export const Command = z.discriminatedUnion("type", [
@@ -10,6 +11,8 @@ export const Command = z.discriminatedUnion("type", [
     c("brand.update", { field: z.enum(["valueProps", "competitors", "bannedWords"]), value: z.array(text(200)).max(40) }),
   ]),
   c("brand.lock", { field: text(40), locked: z.boolean() }),
+  c("brand.look", { main: Hex, accent: Hex, headingFont: z.string().trim().regex(/^[\w -]{2,40}$/, "Enter a font name, such as Figtree") }),
+  c("brand.regulated", { required: z.boolean() }),
   c("brand.recrawl", {}),
   c("evidence.save", {
     id: z.string().optional(),

@@ -89,7 +89,7 @@ function OneBrand({ d, notes }: { d: WorkspaceData; notes: Parameters<typeof Att
   const slug = d.summary.slug;
   const campaigns = Object.values(d.state.campaign);
   const setUp = [
-    { done: true, text: "Read the website", to: href(slug, "brand") },
+    { done: Boolean(d.state.brand.brand!.crawledAt), text: "Read the website", to: href(slug, "brand") },
     { done: Object.keys(d.state.evidence).length > 0, text: "Add evidence for your claims", to: href(slug, "brand") },
     { done: campaigns.length > 0, text: "Create the first campaign", to: href(slug, "campaigns") },
     { done: Object.keys(d.state.variant).length > 0, text: "Generate a sample pack", to: href(slug, "campaigns") },

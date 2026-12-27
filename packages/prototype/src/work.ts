@@ -102,6 +102,7 @@ export function runWork(state: State, cmd: WorkCommand, ctx: Context, effects: E
     const cost = items.reduce((n, i) => n + creditCost(i.channel) * slotsFor(i.channel), 0);
     if (cost > ctx.creditsLeft) throw new AppError("limit", `This needs ${cost} credits and ${Math.max(0, ctx.creditsLeft)} are left this month.`);
     if (Object.values(state.run).some((r) => r.campaignId === campaignId && r.status === "running")) throw new AppError("conflict", "This campaign is already generating. Try again when it finishes.");
+    if (ctx.live && !state.brand.brand!.crawledAt && !Object.keys(state.evidence).length) throw new AppError("conflict", "Read the website or add some evidence first, so the writers have real facts to work from.");
     const id = ctx.newId("r");
     state.run[id] = { id, campaignId, scope: "rest", status: "running", items: items.map((i) => ({ ...i, status: "queued" })), startedAt: at };
     effects.runs.push(id);

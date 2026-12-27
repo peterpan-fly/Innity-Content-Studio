@@ -1,4 +1,4 @@
-import { AppError, VariantContent, contentHash, type Channel, type Permission } from "@ics/schemas";
+import { AppError, VariantContent, contentHash, themeFrom, type Channel, type Permission } from "@ics/schemas";
 import { CHANNEL_NAME, allText, asSeen, creditCost, findClaims, findIssues, isAd, isBlocked, mergeBlocks, similarity } from "./checks.ts";
 import type { Command } from "./commands.ts";
 import { compose, matchProduct } from "./compose.ts";
@@ -11,7 +11,7 @@ type V = Records["variant"];
 type Status = V["status"];
 
 export const KINDS: Kind[] = [
-  "brand", "evidence", "note", "suggestion", "campaign", "base_page", "unit", "variant", "approval", "published", "run",
+  "brand", "crawl", "evidence", "note", "suggestion", "campaign", "base_page", "unit", "variant", "approval", "published", "run",
   "post_slot", "connection", "changeset", "export", "result", "visibility", "domain", "review_link", "token", "webhook", "settings", "task", "workflow",
 ];
 export const emptyState = () => Object.fromEntries(KINDS.map((k) => [k, {}])) as unknown as State;
@@ -69,6 +69,9 @@ export function planCost(state: State, campaign: Campaign) {
   const items = campaign.plan.units.flatMap((id) => channelsFor(state.unit[id], campaign.channels));
   return { units: campaign.plan.units.length, outputs: items.length, credits: items.reduce((n, c) => n + creditCost(c) * slotsFor(c), 0) };
 }
+export const CRAWL_CREDITS = 4;
+/** A crawl that has run for 20 minutes has died, so it no longer blocks a new one. */
+export const readingNow = (state: State, now: Date) => Object.values(state.crawl).find((c) => c.status === "running" && now.getTime() - new Date(c.startedAt).getTime() < 20 * 60_000);
 /** A prompt that isn't its own page gets no landing page: it is a section elsewhere, or posts and ads only. */
 export const channelsFor = (unit: Unit | undefined, channels: Channel[]) =>
   unit?.promptOutcome && unit.promptOutcome.type !== "own_page" ? channels.filter((c) => c !== "landing_page") : channels;
@@ -84,14 +87,18 @@ export function refresh(state: State, v: V, now: Date) {
   v.contentHash = contentHash({ channel: v.channel, locale: v.locale, content: v.content, sections });
 }
 export function makeVariant(state: State, ctx: Pick<Context, "workspaceId" | "newId" | "now">, campaign: Campaign, unit: Unit, channel: Channel, slot: number): V {
-  const made = compose(state, campaign, unit, channel, slot);
+  const v = buildVariant(state, ctx, campaign, unit, channel, compose(state, campaign, unit, channel, slot));
+  state.variant[v.id] = v;
+  return v;
+}
+/** A checked variant that isn't saved yet, whoever wrote it. */
+export function buildVariant(state: State, ctx: Pick<Context, "workspaceId" | "newId" | "now">, campaign: Campaign, unit: Unit, channel: Channel, made: { content: VariantContent; hypothesis?: string }): V {
   const v: V = {
     id: ctx.newId("v"), workspaceId: ctx.workspaceId, signalUnitId: unit.id, packId: packIdOf(unit.id), campaignId: campaign.id, channel,
     locale: channel === "xhs" || channel === "xhs_ads" ? "zh-Hans-MY" : unit.locale, brandVersion: state.brand.brand!.version, version: 1,
     content: made.content, hypothesis: made.hypothesis, claims: [], issues: [], contentHash: "", status: "needs_review", history: [], comments: [], updatedAt: ctx.now.toISOString(),
   };
   refresh(state, v, ctx.now);
-  state.variant[v.id] = v;
   return v;
 }
 
@@ -100,6 +107,20 @@ const get = <T>(record: Record<string, T>, id: string, what: string): T => {
   if (!found) throw new AppError("not_found", `That ${what} no longer exists.`);
   return found;
 };
+
+/** Parts that still make up their results must never do so for a real client. */
+function notForReal(ctx: Context) {
+  if (ctx.live) throw new AppError("conflict", "This part is still simulated, so it only works for the demo clients. Use files for now.");
+}
+export const usageFor = (r: State["run"][string], item: State["run"][string]["items"][number], quantity: number): Effects["usage"][number] => ({
+  kind: item.channel === "landing_page" ? "page" : isAd(item.channel) ? "ad" : "post", quantity, credits: creditCost(item.channel) * quantity, key: `${r.id}:${item.unitId}:${item.channel}`,
+});
+/** Closes a run once nothing is waiting, and returns the line for the audit log. */
+export function finishRun(r: State["run"][string], campaign: Campaign | undefined): Effects["audit"][number] | null {
+  if (r.status === "done" || r.items.some((i) => i.status === "queued")) return null;
+  r.status = "done";
+  return { action: "generation.finished", detail: `${campaign?.name ?? "A removed campaign"}: ${r.items.filter((i) => i.status === "done").length} of ${r.items.length} made` };
+}
 
 function setPath(target: unknown, path: (string | number)[], value: unknown) {
   let at = target as Record<string | number, unknown>;
@@ -133,11 +154,12 @@ export function editContent(state: State, ctx: Context, v: V, change: (c: Varian
   v.version++;
   v.updatedAt = ctx.now.toISOString();
   v.regulatoryRef = undefined;
+  v.madeBy = undefined;
   refresh(state, v, ctx.now);
   moveTo(v, "needs_review");
 }
 
-function brandChanged(state: State, ctx: Context, change: string) {
+export function brandChanged(state: State, ctx: Context, change: string) {
   const brand = state.brand.brand!;
   brand.version++;
   brand.history.unshift({ version: brand.version, at: ctx.now.toISOString(), by: ctx.actor.name, change });
@@ -148,7 +170,7 @@ const NEEDS: Partial<Record<Command["type"], Permission>> = {
   "variant.approve": "approve", "variant.reject": "approve", "prompt.allow_indexing": "approve",
   "variant.comment": "view", "page.publish": "publish", "page.unpublish": "publish", "page.rollback": "publish",
   "push.apply": "publish", "post.schedule": "publish", "post.mark": "publish", "domain.add": "admin", "domain.verify": "admin",
-  "connection.set": "admin", "settings.update": "admin", "token.create": "admin", "token.revoke": "admin", "webhook.add": "admin",
+  "connection.set": "admin", "settings.update": "admin", "brand.regulated": "admin", "token.create": "admin", "token.revoke": "admin", "webhook.add": "admin",
   "workflow.update": "admin",
 };
 export const permissionFor = (type: Command["type"]): Permission => NEEDS[type] ?? "edit";
@@ -165,7 +187,7 @@ export function run(before: State, cmd: Command, ctx: Context): { state: State; 
     throw new AppError("forbidden", need === "approve" ? "Your role can't approve content here." : need === "admin" ? "Only a workspace admin can do this." : "Your role can't do this here.");
   if (ctx.suspended && cmd.type !== "variant.comment") throw new AppError("forbidden", "This workspace is suspended. Live pages keep serving, and nothing new can be made.");
   const state = structuredClone(before);
-  const effects: Effects = { audit: [], usage: [], runs: [] };
+  const effects: Effects = { audit: [], usage: [], runs: [], crawls: [] };
   const log = (action: string, detail: string) => effects.audit.push({ action, detail });
   const at = ctx.now.toISOString();
   const nameOf = (v: V) => `${CHANNEL_NAME[v.channel]} for ${state.unit[v.signalUnitId]?.name ?? "a removed signal"}`;
@@ -187,11 +209,37 @@ export function run(before: State, cmd: Command, ctx: Context): { state: State; 
       log(cmd.locked ? "brand.locked" : "brand.unlocked", cmd.field);
       break;
     }
+    case "brand.look": {
+      const brand = state.brand.brand!;
+      if (brand.locked.includes("look")) throw new AppError("conflict", "The look is locked. Unlock it first.");
+      Object.assign(brand.theme, themeFrom({ main: cmd.main, accent: cmd.accent }));
+      brand.headingFont = cmd.headingFont;
+      brandChanged(state, ctx, "Changed the colours or font");
+      log("brand.updated", "look");
+      break;
+    }
+    case "brand.regulated": {
+      const brand = state.brand.brand!;
+      brand.adApproval.required = cmd.required;
+      brandChanged(state, ctx, cmd.required ? `Publishing now needs a ${brand.adApproval.label} number` : `Publishing no longer needs a ${brand.adApproval.label} number`);
+      log("brand.regulated", cmd.required ? "Approval number required" : "Approval number not required");
+      break;
+    }
     case "brand.recrawl": {
+      if (ctx.live) {
+        if (readingNow(state, ctx.now)) throw new AppError("conflict", "The website is already being read.");
+        if (ctx.creditsLeft < CRAWL_CREDITS) throw new AppError("limit", `Reading a website needs ${CRAWL_CREDITS} credits and ${Math.max(0, ctx.creditsLeft)} are left this month.`);
+        const id = ctx.newId("crawl");
+        state.crawl = { [id]: { id, status: "running", stage: "reading", pages: 0, startedAt: at } };
+        effects.crawls.push(id);
+        result = { crawlId: id };
+        log("brand.crawl_started", state.brand.brand!.website);
+        break;
+      }
       state.brand.brand!.crawledAt = at;
       for (const e of Object.values(state.evidence)) if (e.sourceUrl) e.capturedAt = at;
       for (const v of Object.values(state.variant)) if (v.status === "needs_review") refresh(state, v, ctx.now);
-      effects.usage.push({ kind: "crawl", quantity: 12, credits: 4, key: ctx.newId("crawl") });
+      effects.usage.push({ kind: "crawl", quantity: 12, credits: CRAWL_CREDITS, key: ctx.newId("crawl") });
       log("brand.crawled", state.brand.brand!.website);
       break;
     }
@@ -303,6 +351,7 @@ export function run(before: State, cmd: Command, ctx: Context): { state: State; 
       const c = get(state.campaign, cmd.campaignId, "campaign");
       if (!c.plan.accepted) throw new AppError("conflict", "Accept the plan before generating.");
       if (Object.values(state.run).some((r) => r.campaignId === c.id && r.status === "running")) throw new AppError("conflict", "This campaign is already generating.");
+      if (ctx.live && !state.brand.brand!.crawledAt && !Object.keys(state.evidence).length) throw new AppError("conflict", "Read the website or add some evidence first, so the writers have real facts to work from.");
       const has = (u: string, ch: Channel) => Object.values(state.variant).some((v) => v.signalUnitId === u && v.channel === ch && v.status !== "archived");
       const waiting = c.plan.units.filter((u) => channelsFor(state.unit[u], c.channels).some((ch) => !has(u, ch)));
       if (cmd.scope === "rest" && !c.plan.sampled && c.plan.units.length > 5) throw new AppError("conflict", "Review the five samples first.");
@@ -328,15 +377,13 @@ export function run(before: State, cmd: Command, ctx: Context): { state: State; 
           const unit = get(state.unit, item.unitId, "signal");
           const made = Array.from({ length: slotsFor(item.channel) }, (_, slot) => makeVariant(state, ctx, campaign, unit, item.channel, slot));
           Object.assign(item, { status: "done", variantId: made[0]!.id });
-          effects.usage.push({ kind: item.channel === "landing_page" ? "page" : isAd(item.channel) ? "ad" : "post", quantity: made.length, credits: creditCost(item.channel) * made.length, key: `${r.id}:${item.unitId}:${item.channel}` });
+          effects.usage.push(usageFor(r, item, made.length));
         } catch (e) {
           Object.assign(item, { status: "failed", error: e instanceof Error ? e.message : "Unknown problem" });
         }
       }
-      if (!r.items.some((i) => i.status === "queued")) {
-        r.status = "done";
-        log("generation.finished", `${campaign.name}: ${r.items.filter((i) => i.status === "done").length} of ${r.items.length} made`);
-      }
+      const finished = finishRun(r, campaign);
+      if (finished) effects.audit.push(finished);
       result = { done: r.status === "done" };
       break;
     }
@@ -496,6 +543,7 @@ export function run(before: State, cmd: Command, ctx: Context): { state: State; 
       break;
     }
     case "visibility.sample": {
+      notForReal(ctx);
       const u = get(state.unit, cmd.unitId, "prompt");
       const brand = state.brand.brand!;
       const v = (state.visibility[u.id] ??= { id: u.id, runs: [] });
@@ -580,6 +628,7 @@ export function run(before: State, cmd: Command, ctx: Context): { state: State; 
       break;
     }
     case "push.apply": {
+      notForReal(ctx);
       const c = get(state.changeset, cmd.id, "change set");
       if (c.status === "applied") break; // INV-10
       if (!c.changes.length) throw new AppError("conflict", "There is nothing to apply.");
@@ -619,6 +668,7 @@ export function run(before: State, cmd: Command, ctx: Context): { state: State; 
 
     // ---- Workspace settings
     case "connection.set": {
+      if (cmd.connected) notForReal(ctx);
       const c = get(state.connection, cmd.id, "connection");
       if (c.status === "export_only") throw new AppError("conflict", "This platform works by export only.");
       c.status = cmd.connected ? "connected" : "not_connected";
@@ -704,7 +754,7 @@ function chatEdit(state: State, ctx: Context, v: V, text: string): string {
     if (c.type === "post") return editContent(state, ctx, v, (x) => (setPath(x, ["caption"], c.caption.split("\n\n")[0]), x)), "I kept only the opening line.";
     if (c.type === "ad" && typeof c.fields.primaryText === "string") return editContent(state, ctx, v, (x) => (setPath(x, ["fields", "primaryText"], shorten(c.fields.primaryText as string)), x)), "I cut the text to one sentence.";
   }
-  return "This sample version only understands “make it shorter”, “headline to …” and “swap the first two benefits”. A real model takes over in milestone M3.";
+  return "The demo only understands “make it shorter”, “headline to …” and “swap the first two benefits”. Real clients can ask for anything.";
 }
 
 const csv = (rows: string[][]) => rows.map((r) => r.map((c) => (/[",\n]|^[=+@-]/.test(c) ? `"${(/^[=+@-]/.test(c) ? "'" : "") + c.replaceAll('"', '""')}"` : c)).join(",")).join("\n");

@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, test } from "vitest";
 import { createAppDb, createOwnerDb, createWorkerDb, enterWorkspace } from "@ics/db";
-import { createCore, jobHandlers } from "@ics/core";
+import { createCore, createJobHandlers } from "@ics/core";
 import { createWorker, decide, enqueue, type Handler } from "@ics/jobs";
 import { PEOPLE, workspaceIdOf } from "@ics/prototype";
 import { urls } from "./database.ts";
@@ -74,7 +74,7 @@ describe("durable jobs", () => {
     // The same request twice with one key starts one run.
     expect(await go(generate, "gen-1")).toEqual(await go(generate, "gen-1"));
     await expect(go({ ...generate, scope: "rest" }, "gen-1")).rejects.toMatchObject({ code: "conflict" });
-    await createWorker(workerDb, jobHandlers).runOnce();
+    await createWorker(workerDb, createJobHandlers({ model: null })).runOnce();
     const after = await core.workspace(farah, ws);
     expect(Object.values(after.state.variant).filter((v) => v.campaignId === "cfw")).toHaveLength(4);
     expect(after.account.creditsUsed - before).toBe(14);

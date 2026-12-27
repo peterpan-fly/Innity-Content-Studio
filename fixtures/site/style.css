@@ -1,0 +1,7 @@
+/* The Kopi Lintang fixture. A made-up brand, used only by the tests. */
+:root { --brand-primary: #7a2e1d; --cream: #fbf3e7; --font-heading: "Bricolage Grotesque", Georgia, serif; }
+body { font-family: "Work Sans", Arial, sans-serif; color: #222; background: #fff; }
+h1, h2 { font-family: var(--font-heading); color: var(--brand-primary); }
+.btn-primary { background: var(--brand-primary); color: #fff; border-radius: 24px; }
+.badge { background: #f2b632; }
+a { color: #1a66cc; }

@@ -1,5 +1,6 @@
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { betterAuth } from "better-auth";
+import { aiStatus, createModel } from "@ics/ai";
 import { createCore } from "@ics/core";
 import { createAppDb, createAuthDb, requireEnv, schema } from "@ics/db";
 
@@ -24,10 +25,13 @@ function createAuth() {
     advanced: { database: { generateId: "uuid" } },
   });
 }
-const createServer = () => ({
-  auth: createAuth(),
-  core: createCore({ db: createAppDb(requireEnv("DATABASE_URL")), inviteSecret: secret("INVITE_SECRET"), baseUrl: requireEnv("BETTER_AUTH_URL") }),
-});
+const createServer = () => {
+  const ai = aiStatus(process.env);
+  return {
+    auth: createAuth(),
+    core: createCore({ db: createAppDb(requireEnv("DATABASE_URL")), inviteSecret: secret("INVITE_SECRET"), baseUrl: requireEnv("BETTER_AUTH_URL"), model: ai.ready ? createModel(ai.config) : null }),
+  };
+};
 
 // Made on first use, so `next build` needs no database, and kept across reloads in development.
 const shared = globalThis as { icsServer?: ReturnType<typeof createServer> };

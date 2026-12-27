@@ -121,6 +121,8 @@ export const workspace = pgTable(
     website: text("website").notNull(),
     serviceMode: text("service_mode", { enum: ["managed", "self_service"] }).notNull(),
     suspended: boolean("suspended").notNull().default(false),
+    /** A sample client. Its websites, writers and results are simulated and never reach a real service. */
+    demo: boolean("demo").notNull().default(false),
     plan: text("plan").notNull().default("contract"),
     monthlyCredits: integer("monthly_credits").notNull().default(1000),
     closingAt: ts("closing_at"),

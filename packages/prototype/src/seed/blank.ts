@@ -20,9 +20,9 @@ export function blankState(w: { id: string; name: string; website: string; regul
   state.settings.settings = { id: "settings", bots: { search: true, ads: true, training: false }, weeklyIndexCap: 10, timezone: "Asia/Kuala_Lumpur", evidenceMaxAgeDays: 180, minSessions: 1000, minConversions: 25, xhsPerWeek: 3, consentRequired: true };
   state.brand.brand = {
     id: "brand", version: 1, name: w.name, website: w.website, tagline: `Welcome to ${w.name}`, tone: "Clear and friendly.", headingFont: "Figtree", products: [product], valueProps: [], competitors: [], bannedWords: [],
-    disclaimer: "Add the legal text every page must show.", localeRules: {}, theme: { main: "#3451d1", deep: "#141d4d", tint: "#edf0fd", accent: "#ffc83d", onMain: "#ffffff", art: "shampoo" }, locked: [], crawledAt: at,
+    disclaimer: "Add the legal text every page must show.", localeRules: {}, theme: { main: "#3451d1", deep: "#141d4d", tint: "#edf0fd", accent: "#ffc83d", onMain: "#ffffff", art: "plain" }, locked: [], crawledAt: "",
     adApproval: { required: w.regulated ?? false, label: "KKLIU", pattern: "^KKLIU \\d{4}/\\d{4}$", why: "Medicines and supplements need approval from the Medicine Advertisements Board." },
-    history: [{ version: 1, at, by: "Brand crawl", change: "First profile, from the website" }],
+    history: [{ version: 1, at, by: "Content Studio", change: "Starting point, before the website is read" }],
   };
   state.base_page.base = {
     id: "base", name: `${w.name} page`, slug: "range", sourceUrl: w.website,
