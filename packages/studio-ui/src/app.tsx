@@ -1,31 +1,44 @@
 import { useState } from "react";
 import { ROLE_LABEL } from "@ics/schemas";
-import { isBlocked } from "@ics/prototype";
+import { stepOf } from "@ics/prototype";
 import type { StudioApi } from "./api.ts";
 import { Account, Connections, People } from "./screens/admin.tsx";
 import { Brand } from "./screens/brand.tsx";
 import { CampaignScreen, Campaigns } from "./screens/campaigns.tsx";
-import { Clients, Home, Overview } from "./screens/home.tsx";
+import { Approvals, Decisions, Manage, Operations, Overview, Rules, Workflow } from "./screens/dashboard.tsx";
 import { Prompts } from "./screens/prompts.tsx";
 import { Calendar, Publish } from "./screens/publish.tsx";
 import { Results } from "./screens/results.tsx";
-import { BasePage, Pack, Review, Shared } from "./screens/review.tsx";
+import { Pack, Review, Shared } from "./screens/review.tsx";
+import { StudioScreen } from "./screens/studios.tsx";
 import { StudioProvider, go, href, useStudio } from "./store.tsx";
 import { Button, Dialog, Empty } from "./ui.tsx";
 
-const NAV = [["overview", "Overview"], ["brand", "Brand brain"], ["page", "Original page"], ["campaigns", "Campaigns"], ["prompts", "Prompts"], ["review", "Review"], ["publish", "Publish"], ["calendar", "Calendar"], ["results", "Results"], ["connections", "Connections"], ["people", "People"], ["account", "Plan and service"]] as const;
+const DASHBOARD = [["overview", "Overview"], ["approvals", "Approvals"], ["workflow", "Workflow"], ["operations", "Operations"], ["manage", "Manage"]] as const;
+const STUDIOS = [["ads", "Ads studio"], ["posts", "Social post studio"], ["pages", "Landing page studio"]] as const;
+const BRAND = [["campaigns", "Campaigns"], ["prompts", "Prompts"], ["brand", "Brand brain"], ["results", "Results"]] as const;
+/** The screens inside each part of the dashboard. The ones marked true also work across every brand. */
+const TABS: Record<string, [screen: string, name: string, everyBrand: boolean][]> = {
+  approvals: [["approvals", "Queue", true], ["review", "By pack", false], ["decisions", "Decisions", true]],
+  operations: [["operations", "Status", true], ["publish", "Publish and export", false], ["calendar", "Calendar", false]],
+  manage: [["manage", "Clients", true], ["people", "People", false], ["connections", "Connections", false], ["rules", "Workflow rules", false], ["account", "Plan and service", false]],
+};
+const PARENT: Record<string, string> = { ...Object.fromEntries(Object.entries(TABS).flatMap(([k, tabs]) => tabs.map(([s]) => [s, k]))), pack: "approvals", shared: "approvals", page: "pages" };
+const EVERY_BRAND = new Set<string>([...[...DASHBOARD, ...STUDIOS].map(([k]) => k), "decisions"]);
 
 export function App({ api, version = 0 }: { api: StudioApi; version?: number }) {
   return <StudioProvider api={api} version={version}><Shell /></StudioProvider>;
 }
 function Shell() {
-  const { api, route, session, data, missing, can } = useStudio();
+  const { api, route, session, data, boards, missing, can } = useStudio();
   const [menu, setMenu] = useState(false);
   const [who, setWho] = useState(false);
   const theme = data?.state.brand.brand?.theme;
   const open = session.workspaces.filter((w) => w.access);
-  const waiting = data ? new Set(Object.values(data.state.variant).filter((v) => v.status === "needs_review").map((v) => v.packId)).size : 0;
-  const fix = data ? Object.values(data.state.variant).filter((v) => v.status === "needs_review" && isBlocked(v)).length : 0;
+  const waiting = boards?.reduce((n, d) => n + Object.values(d.state.variant).filter((v) => ["approve", "check"].includes(stepOf(d.state, v) ?? "")).length, 0) ?? 0;
+  const section = PARENT[route.screen] ?? route.screen;
+  const tabs = (TABS[section] ?? []).filter(([k, , every]) => (route.ws ? k !== "manage" && (k !== "account" || can("admin")) : every));
+  const links = (items: readonly (readonly [string, string])[]) => items.map(([k, n]) => <a key={k} href={href(route.ws, k === "manage" && route.ws ? "people" : k)} aria-current={section === k ? "page" : undefined}>{n}{k === "approvals" && waiting > 0 && <i>{waiting}</i>}</a>);
   const access = data?.summary.access;
   return (
     <div className="app" style={theme ? { ["--side" as string]: theme.deep, ["--brand" as string]: theme.main, ["--brand-accent" as string]: theme.accent } : undefined}>
@@ -33,16 +46,17 @@ function Shell() {
       <aside className={menu ? "side open" : "side"}>
         <div className="top"><a className="logo" href="#home">Innity <b>Content Studio</b></a><button className="burger" aria-expanded={menu} onClick={() => setMenu(!menu)}>Menu</button></div>
         <nav aria-label="Main" onClick={(e) => { if ((e.target as HTMLElement).closest("a")) setMenu(false); }}>
-          <a href="#home" aria-current={route.screen === "home" && !route.ws ? "page" : undefined}>All brands</a>
-          {session.me.platformRole === "platform_admin" && <a href="#clients" aria-current={route.screen === "clients" ? "page" : undefined}>Clients</a>}
-          {open.length > 0 && <label className="switch"><span>Brand</span><select id="brand-switch" value={route.ws ?? ""} onChange={(e) => { setMenu(false); go(e.target.value ? href(e.target.value, NAV.some(([k]) => k === route.screen) ? route.screen : "overview") : "#home"); }}><option value="">Choose a brand</option>{open.map((w) => <option key={w.id} value={w.slug}>{w.name}</option>)}</select></label>}
-          {data && NAV.filter(([k]) => k !== "account" || can("admin")).map(([k, n]) => <a key={k} href={href(data.summary.slug, k)} aria-current={route.screen === k || (k === "review" && ["pack", "shared"].includes(route.screen)) ? "page" : undefined}>{n}{k === "review" && waiting > 0 && <i className={fix ? "bad" : ""}>{waiting}</i>}</a>)}
+          {open.length > 0 && <label className="switch"><span>Brand</span><select id="brand-switch" value={route.ws ?? ""} onChange={(e) => { setMenu(false); const to = e.target.value; go(to ? href(to, section === "manage" ? "people" : route.id || route.screen === "page" ? section : route.screen) : href(null, EVERY_BRAND.has(route.screen) ? route.screen : EVERY_BRAND.has(section) ? section : "overview")); }}><option value="">All brands</option>{open.map((w) => <option key={w.id} value={w.slug}>{w.name}</option>)}</select></label>}
+          <h2>Admin dashboard</h2>{links(DASHBOARD)}
+          {open.length > 0 && <><h2>Studios</h2>{links(STUDIOS)}</>}
+          {data && <><h2>{data.summary.name}</h2>{links(BRAND)}</>}
         </nav>
         <button className="me" onClick={() => setWho(true)}><b>{session.me.name}</b><span>{access ? ROLE_LABEL[access.role] : session.me.platformRole ? ROLE_LABEL[session.me.platformRole] : "Client"}</span></button>
       </aside>
       <main id="main" tabIndex={-1}>
         {data && <div className="where"><b>{data.summary.name}</b><span>{data.summary.organisation}</span><span>{data.summary.serviceMode === "managed" ? "Managed by Innity" : "Self-service"}</span>{data.summary.suspended && <span className="stop">Suspended</span>}{access?.via === "grant" && <span className="stop">Support access, logged</span>}</div>}
-        {route.ws ? data ? <Screen key={`${route.ws}${route.screen}${route.id}`} /> : missing ? <Empty title="That brand wasn't found"><p>It may not exist, or you may not have access. Either way it looks the same from here.</p><a className="btn main" href="#home">See your brands</a></Empty> : <p role="status">Loading…</p> : route.screen === "clients" ? <Clients /> : <Home />}
+        {tabs.length > 1 && <nav className="subnav" aria-label={DASHBOARD.find(([k]) => k === section)?.[1]}>{tabs.map(([k, n]) => <a key={k} href={href(route.ws, k)} aria-current={route.screen === k ? "page" : undefined}>{n}</a>)}</nav>}
+        {route.ws && missing ? <Empty title="That brand wasn't found"><p>It may not exist, or you may not have access. Either way it looks the same from here.</p><a className="btn main" href="#home">See your brands</a></Empty> : boards ? <Screen key={`${route.ws}${route.screen}${route.id}`} /> : <p role="status">Loading…</p>}
         {api.people && <footer>Sample data for demonstration. People, results and approval numbers are made up. Product facts come from public pages, and pictures and colours stand in for the real brand assets.</footer>}
       </main>
       {who && <Who onClose={() => setWho(false)} />}
@@ -50,11 +64,21 @@ function Shell() {
   );
 }
 function Screen() {
-  const { route: { screen, id } } = useStudio();
+  const { data, route: { ws, screen, id } } = useStudio();
   switch (screen) {
     case "overview": return <Overview />;
+    case "approvals": return <Approvals start={id} />;
+    case "decisions": return <Decisions />;
+    case "workflow": return <Workflow />;
+    case "operations": return <Operations />;
+    case "manage": return ws ? <People /> : <Manage />;
+    case "ads": case "posts": case "pages": return <StudioScreen studio={screen} id={id} />;
+  }
+  // Everything below belongs to one brand.
+  if (!data) return <Empty title="Choose a brand first"><p>This screen shows one brand at a time.</p></Empty>;
+  switch (screen) {
     case "brand": return <Brand />;
-    case "page": return <BasePage />;
+    case "page": return <StudioScreen studio="pages" id="original" />;
     case "campaigns": return id ? <CampaignScreen id={id} /> : <Campaigns />;
     case "prompts": return <Prompts />;
     case "review": return <Review filter={id} />;
@@ -65,6 +89,7 @@ function Screen() {
     case "results": return <Results />;
     case "connections": return <Connections />;
     case "people": return <People />;
+    case "rules": return <Rules />;
     case "account": return <Account />;
     default: return <Empty title="There is no such page" />;
   }

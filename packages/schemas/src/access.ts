@@ -51,6 +51,9 @@ export interface Access {
   expiresAt?: string;
 }
 
+/** Words the studio's own addresses use, so no brand may have them as its address. */
+export const RESERVED_SLUGS = ["all", "home", "clients"];
+
 /** Account-level writes: people, access, limits and service mode. */
 export const AccountCommand = z.discriminatedUnion("type", [
   z.object({

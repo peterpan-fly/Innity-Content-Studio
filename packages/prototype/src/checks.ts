@@ -11,16 +11,25 @@ export function mergeBlocks(base: BasePage, overrides: Record<string, Record<str
   );
 }
 
+/** Words on a picture are advertising too, so the same checks read them. */
+const onPicture = (d?: { text?: string }) => (d?.text ? [{ field: "pictureText", value: d.text }] : []);
+/** A page with the words it takes from the original filled in, so the checks read what a visitor reads. */
+export function asSeen(state: State, content: VariantContent): VariantContent {
+  const base = content.type === "page" ? state.base_page[content.basePageId] : undefined;
+  return content.type === "page" && base ? { ...content, blocks: Object.fromEntries(mergeBlocks(base, content.blocks).map((b) => [b.id, b.data as Record<string, unknown>])) } : content;
+}
+
 /** Every piece of text in a variant, with the platform field it belongs to. */
 export function textFields(content: VariantContent): { field: string; value: string | string[] }[] {
   switch (content.type) {
     case "ad":
-      return Object.entries(content.fields).map(([field, value]) => ({ field, value }));
+      return [...Object.entries(content.fields).map(([field, value]) => ({ field, value })), ...onPicture(content.design)];
     case "post":
       return [
         ...(content.title ? [{ field: "title", value: content.title }] : []),
         { field: "caption", value: [content.caption, content.hashtags.join(" ")].filter(Boolean).join("\n") },
         ...(content.slides ? [{ field: "slides", value: content.slides }] : []),
+        ...onPicture(content.design),
       ];
     case "video_script":
       return [
@@ -69,7 +78,7 @@ export const isExpired = (state: State, evidenceId: string, now: Date) => {
 export function findIssues(state: State, variant: AnyVariant, now: Date): Issue[] {
   const issues: Issue[] = [];
   const brand = state.brand.brand!;
-  const text = allText(variant.content);
+  const text = allText(asSeen(state, variant.content));
   for (const { field, value } of textFields(variant.content))
     for (const p of checkField(variant.channel, field, value))
       issues.push({

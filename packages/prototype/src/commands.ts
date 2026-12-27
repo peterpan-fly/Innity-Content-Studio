@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Channel, Evidence, PromptOutcomeType } from "@ics/schemas";
+import { Channel, CreativeDesign, Evidence, PromptOutcomeType } from "@ics/schemas";
 
 const text = (max = 500) => z.string().trim().min(1).max(max);
 const c = <T extends string, S extends z.ZodRawShape>(type: T, shape: S) => z.object({ type: z.literal(type), ...shape });
@@ -29,7 +29,7 @@ export const Command = z.discriminatedUnion("type", [
   c("plan.accept", { campaignId: z.string() }),
   c("plan.generate", { campaignId: z.string(), scope: z.enum(["samples", "rest"]) }),
   c("run.advance", { runId: z.string() }),
-  c("variant.edit", { variantId: z.string(), path: z.array(z.union([z.string(), z.number().int().nonnegative()])).min(1).max(6), value: z.union([z.string().max(5000), z.boolean(), z.array(z.string().max(500)).max(30)]) }),
+  c("variant.edit", { variantId: z.string(), path: z.array(z.union([z.string(), z.number().int().nonnegative()])).min(1).max(6), value: z.union([z.string().max(5000), z.boolean(), z.number().min(1).max(60), z.array(z.string().max(500)).max(30)]) }),
   c("variant.chat", { variantId: z.string(), text: text() }),
   c("variant.restore", { variantId: z.string(), version: z.number().int() }),
   c("variant.fix_all", { variantIds: z.array(z.string()).min(1).max(500), find: z.string().min(1).max(200), replace: z.string().max(200) }),
@@ -37,9 +37,22 @@ export const Command = z.discriminatedUnion("type", [
   c("variant.regulatory", { variantId: z.string(), value: text(40) }),
   c("variant.approve", { items: z.array(z.object({ variantId: z.string(), contentHash: z.string() })).min(1).max(500) }),
   c("variant.reject", { variantId: z.string(), reason: text() }),
+  c("variant.list", { variantId: z.string(), path: z.array(z.string()).min(1).max(3), op: z.enum(["add", "remove", "move"]), index: z.number().int().nonnegative(), to: z.number().int().optional() }),
+  c("variant.design", { variantId: z.string(), design: CreativeDesign }),
+  c("variant.reset_block", { variantId: z.string(), blockId: z.string() }),
+  c("variant.duplicate", { variantId: z.string() }),
+  c("variant.archive", { variantId: z.string(), archived: z.boolean() }),
+  c("output.request", { unitId: z.string(), channel: Channel }),
+  c("run.retry", { runId: z.string() }),
+  c("task.set", { unitIds: z.array(z.string()).min(1).max(500), assigneeId: z.string().max(80).nullable().optional(), due: z.iso.date().nullable().optional(), priority: z.enum(["low", "normal", "high"]).optional() }),
+  c("workflow.update", { changes: z.object({ internalCheck: z.boolean(), ownerId: z.string().max(80).nullable(), dueDays: z.number().int().min(0).max(90).nullable() }).partial() }),
+  c("workflow.check", { items: z.array(z.object({ variantId: z.string(), contentHash: z.string() })).min(1).max(500) }),
   c("review_link.create", { campaignId: z.string() }),
   c("review_link.revoke", { id: z.string() }),
   c("base.edit", { basePageId: z.string(), blockId: z.string(), data: z.object({ headline: z.string(), subhead: z.string(), title: z.string(), text: z.string(), cta: z.string() }).partial() }),
+  c("base.items", { basePageId: z.string(), blockId: z.string(), items: z.array(z.object({ title: z.string().max(200), text: z.string().max(1000) })).min(1).max(12) }),
+  c("base.add_block", { basePageId: z.string(), block: z.enum(["benefits", "proof", "steps", "comparison", "faq", "cta"]), after: z.string().optional() }),
+  c("base.remove_block", { basePageId: z.string(), blockId: z.string() }),
   c("base.move", { basePageId: z.string(), blockId: z.string(), by: z.union([z.literal(1), z.literal(-1)]) }),
   c("base.lock", { basePageId: z.string(), blockId: z.string(), locked: z.boolean() }),
   c("prompt.set_outcome", { unitId: z.string(), outcome: PromptOutcomeType, reason: z.string().trim().max(200).optional() }),

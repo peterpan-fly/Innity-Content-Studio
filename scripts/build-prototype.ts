@@ -3,7 +3,7 @@ import { build } from "esbuild";
 
 // Puts the whole studio, its engine and its sample data into one HTML file that needs no server.
 const js = await build({ entryPoints: ["packages/studio-ui/src/prototype.tsx"], bundle: true, minify: true, write: false, format: "iife", target: "es2022", jsx: "automatic", define: { "process.env.NODE_ENV": '"production"' }, charset: "utf8" });
-const css = (await Promise.all(["styles", "landing"].map((f) => readFile(`packages/studio-ui/src/${f}.css`, "utf8")))).join("\n");
+const css = (await Promise.all(["styles", "work", "landing"].map((f) => readFile(`packages/studio-ui/src/${f}.css`, "utf8")))).join("\n");
 export const FONTS = "https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;600;700&family=Poppins:wght@700&family=Baloo+2:wght@700&family=Outfit:wght@700&family=Jost:wght@600&family=Noto+Sans+SC:wght@400;700&display=swap";
 const html = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Innity Content Studio</title>
